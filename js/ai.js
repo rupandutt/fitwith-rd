@@ -1,12 +1,12 @@
-// FitWith_RD — AI Engine, Mobile Image Compression & Physiology-Calibrated Burn Calculator
+// FitWith_RD — AI Engine, Bulletproof Mobile Image Prep & Calibrated Burn Calculator
 export function registerAI(App) {
-  const fetchWithBackoff = async (url, options, retries = 3) => {
+  const fetchWithBackoff = async (url, options, retries = 2) => {
     for (let i = 0; i < retries; i++) {
       const res = await fetch(url, options);
       if (res.ok || (res.status < 500 && res.status !== 429)) return res;
-      if (i < retries - 1) await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, i)));
+      if (i < retries - 1) await new Promise((r) => setTimeout(r, 900 * Math.pow(2, i)));
     }
-    throw new Error('Request failed');
+    throw new Error('Network request failed — please check your internet connection');
   };
 
   const callGemini = async (payload) => {
@@ -23,74 +23,111 @@ export function registerAI(App) {
       headers,
       body: JSON.stringify({ payload }),
     });
+    const rawText = await res.text();
+    let parsedBody = null;
+    try { parsedBody = JSON.parse(rawText); } catch {}
+
     if (res.status === 401) throw new Error('AUTH_REQUIRED');
     if (res.status === 413) throw new Error('IMAGE_TOO_LARGE');
     if (res.status === 429) throw new Error('RATE_LIMIT');
-    if (!res.ok) throw new Error('HTTP_' + res.status);
-    return await res.json();
+    if (!res.ok) {
+      const detail = parsedBody?.error?.message || parsedBody?.error || rawText?.slice(0, 140) || ('HTTP_' + res.status);
+      throw new Error(`API ${res.status}: ${detail}`);
+    }
+    if (parsedBody?.error) {
+      throw new Error(parsedBody.error.message || String(parsedBody.error));
+    }
+    return parsedBody;
   };
 
+  // Ignore Gemini 3 thinking parts (p.thought === true) so JSON parsing never fails
   const extractJsonText = (data) => {
-    const txt = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const answerParts = parts.filter((p) => !p.thought && typeof p.text === 'string');
+    const txt = (answerParts.length ? answerParts : parts)
+      .map((p) => p.text || '')
+      .join('')
+      .trim();
+    if (!txt) {
+      const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || 'Empty AI response';
+      throw new Error(`AI returned no text (${reason})`);
+    }
     const cleaned = txt.replace(/```json|```/gi, '').trim();
     const match = cleaned.match(/\{[\s\S]*\}/);
     return JSON.parse(match ? match[0] : cleaned);
   };
 
-  // --- Bulletproof Mobile & Desktop Image Compression (keeps payloads ~100-200KB for Vercel) ---
-  const compressImageFile = (file, maxDim = 1024, quality = 0.78) => new Promise((resolve, reject) => {
-    if (!file) return reject(new Error('No image selected'));
-    const drawToJpeg = (img, cleanupUrl) => {
-      try {
-        const w = img.naturalWidth || img.width || 1024;
-        const h = img.naturalHeight || img.height || 1024;
-        const scale = Math.min(1, maxDim / Math.max(w, h));
-        const cw = Math.max(1, Math.round(w * scale));
-        const ch = Math.max(1, Math.round(h * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = cw;
-        canvas.height = ch;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, cw, ch);
-        ctx.drawImage(img, 0, 0, cw, ch);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        const base64 = dataUrl.split(',')[1] || '';
-        if (cleanupUrl) URL.revokeObjectURL(cleanupUrl);
-        resolve({
-          base64,
-          mimeType: 'image/jpeg',
-          previewUrl: dataUrl,
-          sizeKb: Math.round((base64.length * 3) / 4 / 1024),
-        });
-      } catch (err) {
-        if (cleanupUrl) URL.revokeObjectURL(cleanupUrl);
-        reject(err);
-      }
-    };
-
-    try {
-      const objUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => drawToJpeg(img, objUrl);
-      img.onerror = () => {
-        URL.revokeObjectURL(objUrl);
-        // Fallback via FileReader if blob URL decoding fails on older mobile browsers
-        const reader = new FileReader();
-        reader.onload = () => {
-          const fallbackImg = new Image();
-          fallbackImg.onload = () => drawToJpeg(fallbackImg, null);
-          fallbackImg.onerror = () => reject(new Error('Unsupported image format on this browser'));
-          fallbackImg.src = reader.result;
-        };
-        reader.onerror = () => reject(new Error('Could not read image file'));
-        reader.readAsDataURL(file);
-      };
-      img.src = objUrl;
-    } catch (err) {
-      reject(err);
-    }
+  const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read photo from device'));
+    reader.readAsDataURL(file);
   });
+
+  // --- Universal Mobile & Desktop Image Prep (Canvas JPEG Compression + Native HEIC/Raw Fallback) ---
+  const compressImageFile = async (file, maxDim = 1024, quality = 0.76) => {
+    if (!file) throw new Error('No image selected');
+
+    const canvasCompress = (srcUrl, revokeAfter) => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width || 1024;
+          const h = img.naturalHeight || img.height || 1024;
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const base64 = dataUrl.split(',')[1] || '';
+          if (revokeAfter) URL.revokeObjectURL(srcUrl);
+          if (!base64) return reject(new Error('Empty canvas output'));
+          resolve({
+            base64,
+            mimeType: 'image/jpeg',
+            previewUrl: dataUrl,
+            sizeKb: Math.round((base64.length * 3) / 4 / 1024),
+          });
+        } catch (err) {
+          if (revokeAfter) URL.revokeObjectURL(srcUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        if (revokeAfter) URL.revokeObjectURL(srcUrl);
+        reject(new Error('Canvas decode failed'));
+      };
+      img.src = srcUrl;
+    });
+
+    // Attempt 1: Fast Blob URL -> Canvas JPEG resize
+    try {
+      const blobUrl = URL.createObjectURL(file);
+      return await canvasCompress(blobUrl, true);
+    } catch {}
+
+    // Attempt 2: FileReader Data URL -> Canvas JPEG resize
+    const dataUrl = await readFileAsDataUrl(file);
+    try {
+      return await canvasCompress(dataUrl, false);
+    } catch {}
+
+    // Attempt 3: Raw image fallback (handles iOS HEIC/HEIF directly if < 3.8 MB)
+    const commaIdx = dataUrl.indexOf(',');
+    const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
+    const sizeKb = Math.round((base64.length * 3) / 4 / 1024);
+    if (!base64) throw new Error('Unable to read image data');
+    if (sizeKb > 3800) throw new Error('IMAGE_TOO_LARGE');
+    const mimeMatch = dataUrl.match(/^data:([^;]+);base64,/i);
+    const mimeType = file.type || (mimeMatch ? mimeMatch[1] : 'image/jpeg');
+    return { base64, mimeType, previewUrl: dataUrl, sizeKb };
+  };
 
   // --- Exercise Classification (Local Instant Classifier) ---
   const WARMUP_RE = /warm[\s-]?up|stretch|mobility|foam\s*roll|cool[\s-]?down|dynamic|activation|rotator|band\s*pull|arm\s*circle|yoga|decompression/i;
@@ -150,7 +187,7 @@ export function registerAI(App) {
     return { muscleGroup: 'Full Body', category: 'Isolation', isWarmup: false, isCardio: false, tier: 'isolation' };
   };
 
-  // --- Physiology-Accurate Per-Exercise Burn Calculator (Exercise + Sets + Reps + Weight + BW + Duration) ---
+  // --- Physiology-Accurate Per-Exercise Burn Calculator ---
   const calcExerciseBurnMET = (ex = {}) => {
     const bw = Math.max(40, App.toNum(App.getLatestWeight?.(), App.state?.settings?.startWeight || 75));
     const name = String(ex.name || '').trim();
@@ -161,7 +198,6 @@ export function registerAI(App) {
     const cls = classifyExerciseLocal(name);
     const kcalPerMinPerMet = (3.5 * bw) / 200;
 
-    // 1. Warm-up / Stretching / Mobility (realistic ~2.2 - 2.7 MET)
     if (cls.isWarmup) {
       let met = 2.4;
       if (/stretch|foam|cool[\s-]?down|yoga|decompression/.test(n)) met = 2.2;
@@ -170,7 +206,6 @@ export function registerAI(App) {
       return { caloriesBurned, metUsed: Number(met.toFixed(1)), burnSource: 'ACSM_MET' };
     }
 
-    // 2. Cardio / Conditioning (continuous activity)
     if (cls.isCardio) {
       let met = 7.0;
       if (/sprint|hiit|jump\s*rope|skipping|burpee|battle\s*rope|crossfit/.test(n)) met = 9.8;
@@ -183,7 +218,6 @@ export function registerAI(App) {
       return { caloriesBurned, metUsed: Number(met.toFixed(1)), burnSource: 'ACSM_MET' };
     }
 
-    // 3. Resistance Training: Active TUT + Elevated Inter-Set Recovery + Direct Mechanical Load Work
     const tierSpec = {
       lower_compound: { activeMet: 7.5, restMet: 2.4, secPerRep: 4.0, kcalPerTon: 7.2, bwFrac: 0.55 },
       upper_compound: { activeMet: 6.2, restMet: 2.1, secPerRep: 3.5, kcalPerTon: 6.0, bwFrac: 0.65 },
@@ -206,13 +240,11 @@ export function registerAI(App) {
       totalVolumeKg += effWeight * r;
     });
 
-    // Active lifting minutes vs elevated inter-set rest minutes
     const activeMin = totalReps > 0
       ? Math.min(duration * 0.72, (totalReps * tierSpec.secPerRep) / 60)
       : Math.min(duration * 0.25, 1.0);
     const restMin = Math.max(0, duration - activeMin);
 
-    // Relative load intensity factor (heavier weight relative to body weight => higher cardiovascular & EPOC demand)
     const avgLoadPerRep = totalReps > 0 ? totalVolumeKg / totalReps : 0;
     const relLoad = Math.min(2.0, avgLoadPerRep / bw);
 
@@ -252,54 +284,19 @@ export function registerAI(App) {
     return ex;
   };
 
-  // --- AI Per-Exercise Burn Estimator (Calibrated to BW, Exercise Type, Sets, Reps, Weights, Duration) ---
   const estimateExerciseBurnAI = async (ex) => {
     const fallback = calcExerciseBurnMET(ex);
     try {
       const bw = Math.max(40, App.toNum(App.getLatestWeight?.(), App.state?.settings?.startWeight || 75));
       const sets = Array.isArray(ex.sets) ? ex.sets : [];
-      const setSummary = sets.map((s, i) => `Set ${i + 1}: ${s.reps || 0} reps @ ${s.weight || 0} kg`).join(', ');
+      const setSummary = sets.map((s, i) => `Set ${i + 1}: ${s.reps \vert{}\vert{} 0} reps @ ${s.weight || 0} kg`).join(', ');
       const totalVol = sets.reduce((sum, s) => sum + (Number(s.reps) || 0) * (Number(s.weight) || 0), 0);
       const duration = Math.max(1, App.toNum(ex.duration, 9));
 
       const prompt = [
         'You are an ACSM-certified exercise physiologist. Calculate realistic calories burned for this single exercise.',
-        `User Body Weight: ${bw} kg.`,
-        `Exercise: "${ex.name}" | Muscle: ${ex.muscleGroup || 'Auto'} | Duration (including inter-set rest): ${duration} min.`,
-        `Logged Sets (${sets.length}): ${setSummary || 'None'} | Total Lifted Weight Volume: ${Math.round(totalVol)} kg.`,
-        'Strict physiological guidelines:',
-        '- Warm-ups / stretching / mobility are low intensity (~2.2-2.8 MET). Never rate warm-ups like heavy strength training.',
-        '- Isolation lifts (curls, raises, extensions) recruit smaller muscles (~2.5-3.8 net MET including rest).',
-        '- Upper-body compounds (bench/incline press, rows) scale strongly with total sets, reps, and lifted weight relative to body weight (~3.5-5.5 net MET including rest).',
-        '- Lower-body compounds (squat, deadlift, leg press) burn more (~4.5-6.8 net MET including rest).',
-        '- Cardio exercises are continuous (walking ~3.8, incline walk ~5.4, cycling ~6.8, running ~8.8, HIIT ~9.8 MET).',
-        '- Account for realistic inter-set rest within the total duration.',
-        'Return ONLY valid JSON: {"caloriesBurned": integer, "metUsed": number, "muscleGroup": string, "category": string}',
-      ].join('\n');
-
-      const data = await callGemini({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
-      });
-      const parsed = extractJsonText(data);
-      const kcal = Math.max(1, Math.min(1500, Math.round(Number(parsed.caloriesBurned) || fallback.caloriesBurned)));
-      const met = Number(parsed.metUsed) || fallback.metUsed;
-      return {
-        caloriesBurned: kcal,
-        metUsed: Number(met.toFixed(1)),
-        burnSource: 'AI',
-        muscleGroup: App.MUSCLE_GROUPS?.includes(parsed.muscleGroup) ? parsed.muscleGroup : ex.muscleGroup,
-        category: App.EXERCISE_CATEGORIES?.includes(parsed.category) ? parsed.category : ex.category,
-      };
-    } catch {
-      return fallback;
-    }
-  };
-
-  const classifyExerciseAI = async (name) => {
-    const local = classifyExerciseLocal(name);
-    try {
-      const prompt = `Classify the exercise "${name}" into one primary muscleGroup from [${(App.MUSCLE_GROUPS || []).join(', ')}] and one category from [${(App.EXERCISE_CATEGORIES || []).join(', ')}]. Return ONLY JSON: {"muscleGroup":"...","category":"..."}`;
+        `User Body Weight: ${bw} kg.`, `Exercise: "${ex.name}" | Muscle: ${ex.muscleGroup \vert{}\vert{} 'Auto'} \vert{} Duration (including inter-set rest):${duration} min.`,
+        `Logged Sets (${sets.length}):${setSummary || 'None'} | Total Lifted Weight Volume: ${Math.round(totalVol)} kg.`, 'Warm-ups/stretching are low intensity (~2.2-2.8 MET). Isolation (~2.5-3.8 net MET). Upper compounds (~3.5-5.5 net MET). Lower compounds (~4.5-6.8 net MET). Cardio is continuous (~3.8-9.8 MET).', 'Return ONLY valid JSON: {"caloriesBurned": integer, "metUsed": number, "muscleGroup": string, "category": string}', ].join('\n');  const data = await callGemini({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }, }); const parsed = extractJsonText(data); const kcal = Math.max(1, Math.min(1500, Math.round(Number(parsed.caloriesBurned) \vert{}\vert{} fallback.caloriesBurned))); const met = Number(parsed.metUsed) \vert{}\vert{} fallback.metUsed; return { caloriesBurned: kcal, metUsed: Number(met.toFixed(1)), burnSource: 'AI', muscleGroup: App.MUSCLE_GROUPS?.includes(parsed.muscleGroup) ? parsed.muscleGroup : ex.muscleGroup, category: App.EXERCISE_CATEGORIES?.includes(parsed.category) ? parsed.category : ex.category, }; } catch { return fallback; } };  const classifyExerciseAI = async (name) => { const local = classifyExerciseLocal(name); try { const prompt = `Classify "${name}" into one primary muscleGroup from [${(App.MUSCLE_GROUPS \vert{}\vert{} []).join(', ')}] and one category from [${(App.EXERCISE_CATEGORIES || []).join(', ')}]. Return ONLY JSON: {"muscleGroup":"...","category":"..."}`;
       const data = await callGemini({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
@@ -314,7 +311,6 @@ export function registerAI(App) {
     }
   };
 
-  // --- Meal Macro Estimator (Local Fallback + Gemini AI) ---
   const estimateMealMacrosLocal = (text = '') => {
     const s = String(text).toLowerCase();
     const db = [
@@ -346,13 +342,7 @@ export function registerAI(App) {
       }
     });
     if (!hits) return { calories: 380, protein: 22, carbs: 42, fat: 12, source: 'LOCAL' };
-    return {
-      calories: Math.round(cal),
-      protein: Math.round(pro),
-      carbs: Math.round(carb),
-      fat: Math.round(fat),
-      source: 'LOCAL',
-    };
+    return { calories: Math.round(cal), protein: Math.round(pro), carbs: Math.round(carb), fat: Math.round(fat), source: 'LOCAL' };
   };
 
   const estimateMealMacrosAI = async (mealText) => {
@@ -376,7 +366,6 @@ export function registerAI(App) {
     }
   };
 
-  // --- Food Vision AI Scanner (Accepts Compressed JPEG Base64) ---
   const analyzeFoodImageAI = async (base64Data, mimeType = 'image/jpeg') => {
     const prompt = [
       'Identify the food/meal in this photo and estimate realistic portion size and nutrition macros.',
