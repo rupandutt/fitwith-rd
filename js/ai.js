@@ -1,175 +1,421 @@
-export default function registerAI(App) {
-      const callGemini = async (payload) => {
-        const proxyUrl = App.DEPLOY_CFG?.aiProxyUrl || '';
-        if (proxyUrl) {
-          const headers = { 'Content-Type': 'application/json' };
-          const u = App.runtime.currentUser;
-          if (u && typeof u.getIdToken === 'function') {
-            try { headers.Authorization = 'Bearer ' + (await u.getIdToken()); } catch {}
-          }
-          const res = await fetch(proxyUrl, { method: 'POST', headers, body: JSON.stringify({ payload }) });
-          if (!res.ok) throw new Error('Proxy ' + res.status);
-          return await res.json();
-        }
-        const apiKey = '';
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return await res.json();
-      };
-
-      const estimateMacrosLocal = (text) => {
-        const t = text.toLowerCase();
-        const dbFood = [
-          ['chicken', 165, 31, 0, 4], ['egg', 72, 6, 1, 5], ['rice', 130, 3, 28, 0], ['oats', 150, 5, 27, 3],
-          ['banana', 105, 1, 27, 0], ['whey', 120, 24, 3, 1], ['protein', 130, 25, 4, 2], ['paneer', 265, 18, 4, 20],
-          ['salmon', 208, 20, 0, 13], ['bread', 80, 3, 15, 1], ['toast', 80, 3, 15, 1], ['milk', 120, 8, 12, 5],
-          ['yogurt', 100, 10, 8, 2], ['roti', 110, 3, 22, 1], ['dal', 140, 9, 22, 2], ['avocado', 160, 2, 9, 15],
-          ['peanut', 190, 7, 7, 16], ['pasta', 210, 7, 42, 1], ['salad', 95, 3, 12, 4], ['coffee', 60, 3, 6, 2],
-        ];
-        let c = 0, p = 0, cb = 0, f = 0, hits = 0;
-        dbFood.forEach(([k, cal, pro, carb, fat]) => {
-          if (t.includes(k)) {
-            const m = t.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:x\\s*)?${k}|${k}\\s*(\\d+)`));
-            const qty = m ? Math.min(6, Math.max(0.5, Number(m[1] || m[2]) > 20 ? Number(m[1] || m[2]) / 100 : Number(m[1] || m[2]))) : 1;
-            c += cal * qty; p += pro * qty; cb += carb * qty; f += fat * qty; hits++;
-          }
-        });
-        if (!hits) return { calories: 380, protein: 22, carbs: 42, fat: 13, source: 'Local' };
-        return { calories: Math.round(c), protein: Math.round(p), carbs: Math.round(cb), fat: Math.round(f), source: 'Local' };
-      };
-
-      const estimateMacrosAI = async (desc) => {
-        try {
-          const data = await callGemini({
-            contents: [{ role: 'user', parts: [{ text: `Estimate total calories, protein (g), carbs (g), fat (g) as integers for: "${desc}".` }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              responseSchema: { type: 'OBJECT', properties: { calories: { type: 'INTEGER' }, protein: { type: 'INTEGER' }, carbs: { type: 'INTEGER' }, fat: { type: 'INTEGER' } }, required: ['calories', 'protein', 'carbs', 'fat'] },
-            },
-          });
-          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (raw) { const r = JSON.parse(raw); return { calories: Math.max(0, Math.round(r.calories)), protein: Math.max(0, Math.round(r.protein)), carbs: Math.max(0, Math.round(r.carbs)), fat: Math.max(0, Math.round(r.fat)), source: 'AI' }; }
-        } catch {}
-        return estimateMacrosLocal(desc);
-      };
-
-      const estimateMealFromPhotoAI = async (base64Data, mimeType = 'image/jpeg') => {
-        try {
-          const data = await callGemini({
-            contents: [{ role: 'user', parts: [
-              { text: 'Identify this meal and realistic portion size. Return concise mealName and integer calories, protein, carbs, fat.' },
-              { inlineData: { mimeType, data: base64Data } },
-            ]}],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              responseSchema: { type: 'OBJECT', properties: { mealName: { type: 'STRING' }, calories: { type: 'INTEGER' }, protein: { type: 'INTEGER' }, carbs: { type: 'INTEGER' }, fat: { type: 'INTEGER' } }, required: ['mealName', 'calories', 'protein', 'carbs', 'fat'] },
-            },
-          });
-          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (raw) return JSON.parse(raw);
-        } catch {}
-        return null;
-      };
-
-      const classifyExerciseLocal = (name) => {
-        const n = String(name || '').toLowerCase();
-        const rules = [
-          [/bench|chest|pec|fly|push[\s-]?up|dip/, 'Chest', 'Compound Push'],
-          [/deadlift|pull[\s-]?up|chin[\s-]?up|lat\b|row|pulldown|back/, 'Back', 'Compound Pull'],
-          [/squat|leg\s?press|lunge|rdl|romanian|hamstring|quad|calf|calves|hip\s?thrust|bulgarian/, 'Legs', 'Lower Body'],
-          [/overhead|ohp|military|shoulder|arnold/, 'Shoulders', 'Compound Push'],
-          [/lateral\s?raise|rear\s?delt|face\s?pull|shrug/, 'Shoulders', 'Isolation'],
-          [/bicep|curl|hammer/, 'Biceps', 'Isolation'],
-          [/tricep|pushdown|skull\s?crush|kickback|extension/, 'Triceps', 'Isolation'],
-          [/plank|crunch|ab\b|abs|leg\s?raise|russian\s?twist|core|hollow/, 'Core', 'Core / Stability'],
-          [/run|treadmill|cycle|cycling|bike|row(er|ing)?|elliptical|jump\s?rope|hiit|walk|cardio|stair/, 'Cardio', 'Cardio / Conditioning'],
-        ];
-        for (const [rx, muscleGroup, category] of rules) {
-          if (rx.test(n)) {
-            const cat = (/fly|pec|extension|curl|calf|leg\s?curl/.test(n) && category !== 'Isolation') ? 'Isolation' : category;
-            return { muscleGroup, category: cat, matched: true };
-          }
-        }
-        return { muscleGroup: 'Full Body', category: 'Compound Push', matched: false };
-      };
-
-      const classifyExerciseAI = async (name) => {
-        try {
-          const data = await callGemini({
-            contents: [{ role: 'user', parts: [{ text: `Classify gym exercise "${name}" into muscleGroup (${App.MUSCLE_GROUPS.join(', ')}) and category (${App.EXERCISE_CATEGORIES.join(', ')}).` }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              responseSchema: { type: 'OBJECT', properties: { muscleGroup: { type: 'STRING', enum: App.MUSCLE_GROUPS }, category: { type: 'STRING', enum: App.EXERCISE_CATEGORIES } }, required: ['muscleGroup', 'category'] },
-            },
-          });
-          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (raw) {
-            const p = JSON.parse(raw);
-            if (App.MUSCLE_GROUPS.includes(p.muscleGroup) && App.EXERCISE_CATEGORIES.includes(p.category)) return p;
-          }
-        } catch {}
-        return null;
-      };
-
-      const calcExerciseBurnMET = (ex) => {
-        const bw = App.getLatestWeight();
-        const dur = Math.max(1, Number(ex.duration) || Math.max(4, (ex.sets?.length || 3) * 3));
-        const baseMet = { 'Lower Body': 6.0, 'Compound Pull': 5.6, 'Compound Push': 5.2, 'Cardio / Conditioning': 8.0, 'Core / Stability': 4.0, Isolation: 3.6 }[ex.category] || 4.8;
-        const vol = (ex.sets || []).reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0);
-        const densityBonus = Math.min(1.3, (vol / Math.max(1, bw * dur)) * 0.14);
-        const met = Number((baseMet + densityBonus).toFixed(1));
-        const kcal = Math.max(1, Math.round(((met * 3.5 * bw) / 200) * dur));
-        return { caloriesBurned: kcal, metUsed: met, burnSource: 'ACSM_MET' };
-      };
-
-      const calcExercisesBurnAI = async (exercises) => {
-        const bw = App.getLatestWeight(), targets = App.calcAutoTargets();
-        const payloadList = exercises.map((ex, idx) => ({
-          index: idx, name: ex.name, muscleGroup: ex.muscleGroup, category: ex.category,
-          durationMin: Number(ex.duration) || Math.max(4, (ex.sets?.length || 3) * 3),
-          sets: (ex.sets || []).length,
-          totalReps: (ex.sets || []).reduce((a, s) => a + (Number(s.reps) || 0), 0),
-          volumeKg: Math.round((ex.sets || []).reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0)),
-        }));
-        try {
-          const data = await callGemini({
-            contents: [{ role: 'user', parts: [{ text: `Sports physiologist calculation using ACSM MET equation Calories=(MET*3.5*BodyWeight_kg/200)*Duration_min. User sys_config: CurrentWeight=${bw}kg, TargetWeight=${App.state.settings.targetWeight}kg, DailyCalories=${targets.calories}kcal, Phase=${targets.phase}. Account for realistic inter-set rest inside durationMin. Exercises: ${JSON.stringify(payloadList)}` }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              responseSchema: { type: 'OBJECT', properties: { results: { type: 'ARRAY', items: { type: 'OBJECT', properties: { index: { type: 'INTEGER' }, caloriesBurned: { type: 'INTEGER' }, metUsed: { type: 'NUMBER' } }, required: ['index', 'caloriesBurned', 'metUsed'] } } }, required: ['results'] },
-            },
-          });
-          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed.results)) {
-              parsed.results.forEach((r) => {
-                const ex = exercises[r.index];
-                if (ex) { ex.caloriesBurned = Math.max(1, Math.round(r.caloriesBurned)); ex.metUsed = Number(r.metUsed) || 5.0; ex.burnSource = 'AI'; }
-              });
-              return 'AI';
-            }
-          }
-        } catch {}
-        exercises.forEach((ex) => Object.assign(ex, calcExerciseBurnMET(ex)));
-        return 'ACSM_MET';
-      };
-
-      const ensureExerciseDefaults = (ex) => {
-        if (!ex.id) ex.id = App.uid('ex');
-        if (!ex.muscleGroup || !ex.category) {
-          const c = classifyExerciseLocal(ex.name);
-          ex.muscleGroup ||= c.muscleGroup; ex.category ||= c.category;
-        }
-        if (ex.duration === undefined || ex.duration === null) ex.duration = Math.max(4, (ex.sets?.length || 3) * 3);
-        if (ex.caloriesBurned === undefined || ex.caloriesBurned === null) Object.assign(ex, calcExerciseBurnMET(ex));
-        return ex;
-      };
-
-      Object.assign(App, {
-        callGemini, estimateMacrosLocal, estimateMacrosAI, estimateMealFromPhotoAI,
-        classifyExerciseLocal, classifyExerciseAI, calcExerciseBurnMET, calcExercisesBurnAI, ensureExerciseDefaults,
-      });
+// FitWith_RD — AI Engine, Mobile Image Compression & Physiology-Calibrated Burn Calculator
+export function registerAI(App) {
+  const fetchWithBackoff = async (url, options, retries = 3) => {
+    for (let i = 0; i < retries; i++) {
+      const res = await fetch(url, options);
+      if (res.ok || (res.status < 500 && res.status !== 429)) return res;
+      if (i < retries - 1) await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, i)));
     }
+    throw new Error('Request failed');
+  };
+
+  const callGemini = async (payload) => {
+    const proxyUrl = App.DEPLOY_CFG?.aiProxyUrl || '/api/ai';
+    const headers = { 'Content-Type': 'application/json' };
+    const u = App.runtime?.currentUser;
+    if (u && typeof u.getIdToken === 'function') {
+      try {
+        headers.Authorization = 'Bearer ' + (await u.getIdToken());
+      } catch {}
+    }
+    const res = await fetchWithBackoff(proxyUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ payload }),
+    });
+    if (res.status === 401) throw new Error('AUTH_REQUIRED');
+    if (res.status === 413) throw new Error('IMAGE_TOO_LARGE');
+    if (res.status === 429) throw new Error('RATE_LIMIT');
+    if (!res.ok) throw new Error('HTTP_' + res.status);
+    return await res.json();
+  };
+
+  const extractJsonText = (data) => {
+    const txt = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+    const cleaned = txt.replace(/```json|```/gi, '').trim();
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    return JSON.parse(match ? match[0] : cleaned);
+  };
+
+  // --- Bulletproof Mobile & Desktop Image Compression (keeps payloads ~100-200KB for Vercel) ---
+  const compressImageFile = (file, maxDim = 1024, quality = 0.78) => new Promise((resolve, reject) => {
+    if (!file) return reject(new Error('No image selected'));
+    const drawToJpeg = (img, cleanupUrl) => {
+      try {
+        const w = img.naturalWidth || img.width || 1024;
+        const h = img.naturalHeight || img.height || 1024;
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        const base64 = dataUrl.split(',')[1] || '';
+        if (cleanupUrl) URL.revokeObjectURL(cleanupUrl);
+        resolve({
+          base64,
+          mimeType: 'image/jpeg',
+          previewUrl: dataUrl,
+          sizeKb: Math.round((base64.length * 3) / 4 / 1024),
+        });
+      } catch (err) {
+        if (cleanupUrl) URL.revokeObjectURL(cleanupUrl);
+        reject(err);
+      }
+    };
+
+    try {
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => drawToJpeg(img, objUrl);
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        // Fallback via FileReader if blob URL decoding fails on older mobile browsers
+        const reader = new FileReader();
+        reader.onload = () => {
+          const fallbackImg = new Image();
+          fallbackImg.onload = () => drawToJpeg(fallbackImg, null);
+          fallbackImg.onerror = () => reject(new Error('Unsupported image format on this browser'));
+          fallbackImg.src = reader.result;
+        };
+        reader.onerror = () => reject(new Error('Could not read image file'));
+        reader.readAsDataURL(file);
+      };
+      img.src = objUrl;
+    } catch (err) {
+      reject(err);
+    }
+  });
+
+  // --- Exercise Classification (Local Instant Classifier) ---
+  const WARMUP_RE = /warm[\s-]?up|stretch|mobility|foam\s*roll|cool[\s-]?down|dynamic|activation|rotator|band\s*pull|arm\s*circle|yoga|decompression/i;
+  const CARDIO_RE = /run|jog|sprint|treadmill|walk|cycle|cycling|bike|spin|row|elliptical|stair|jump\s*rope|skipping|hiit|burpee|battle\s*rope|swim|cardio|boxing|crossfit|conditioning/i;
+  const LOWER_COMPOUND_RE = /squat|deadlift|rdl|leg\s*press|lunge|split\s*squat|hack\s*squat|hip\s*thrust|step[\s-]?up|clean|snatch|thruster|kettlebell\s*swing|goblet|front\s*squat/i;
+  const UPPER_PUSH_RE = /bench|chest\s*press|incline.*press|decline.*press|overhead\s*press|shoulder\s*press|military\s*press|ohp|arnold\s*press|push[\s-]?up|dip|landmine\s*press/i;
+  const UPPER_PULL_RE = /pull[\s-]?up|chin[\s-]?up|barbell\s*row|dumbbell\s*row|cable\s*row|seated\s*row|t[\s-]?bar|pendlay|lat\s*pull|pulldown|inverted\s*row|meadows\s*row/i;
+  const CORE_RE = /plank|crunch|sit[\s-]?up|leg\s*raise|ab\s*wheel|abs|core|russian\s*twist|woodchop|hollow|dead\s*bug|pallof|oblique|v[\s-]?up|bicycle/i;
+
+  const classifyExerciseLocal = (rawName = '') => {
+    const n = String(rawName || '').toLowerCase();
+    const isWarmup = WARMUP_RE.test(n);
+    const isCardio = !isWarmup && CARDIO_RE.test(n);
+
+    if (isWarmup) {
+      return { muscleGroup: 'Full Body', category: 'Core / Stability', isWarmup: true, isCardio: false, tier: 'warmup' };
+    }
+    if (isCardio) {
+      return { muscleGroup: 'Cardio', category: 'Cardio / Conditioning', isWarmup: false, isCardio: true, tier: 'cardio' };
+    }
+    if (/chest|bench|pec|incline.*press|decline.*press|push[\s-]?up|chest\s*fly|cable\s*cross/.test(n)) {
+      const iso = /fly|pec\s*deck|cable\s*cross|pullover/.test(n);
+      return { muscleGroup: 'Chest', category: iso ? 'Isolation' : 'Compound Push', isWarmup: false, isCardio: false, tier: iso ? 'isolation' : 'upper_compound' };
+    }
+    if (/back|lat|pull[\s-]?up|chin[\s-]?up|row|pulldown|deadlift|shrug|face\s*pull|hyperextension/.test(n)) {
+      if (/deadlift/.test(n)) return { muscleGroup: 'Back', category: 'Lower Body', isWarmup: false, isCardio: false, tier: 'lower_compound' };
+      const iso = /shrug|face\s*pull|straight\s*arm|pullover/.test(n);
+      return { muscleGroup: 'Back', category: iso ? 'Isolation' : 'Compound Pull', isWarmup: false, isCardio: false, tier: iso ? 'isolation' : 'upper_compound' };
+    }
+    if (/squat|leg|quad|hamstring|glute|calf|calves|lunge|rdl|hip\s*thrust|adductor|abductor|step[\s-]?up/.test(n)) {
+      const iso = /extension|curl|calf|calves|adductor|abductor|kickback/.test(n);
+      return { muscleGroup: 'Legs', category: iso ? 'Isolation' : 'Lower Body', isWarmup: false, isCardio: false, tier: iso ? 'isolation' : 'lower_compound' };
+    }
+    if (/shoulder|delt|overhead|ohp|military\s*press|arnold|lateral\s*raise|front\s*raise|upright\s*row/.test(n)) {
+      const comp = /press|upright\s*row/.test(n);
+      return { muscleGroup: 'Shoulders', category: comp ? 'Compound Push' : 'Isolation', isWarmup: false, isCardio: false, tier: comp ? 'upper_compound' : 'isolation' };
+    }
+    if (/bicep|curl|hammer|preacher|concentration|ez\s*bar/.test(n)) {
+      return { muscleGroup: 'Biceps', category: 'Isolation', isWarmup: false, isCardio: false, tier: 'isolation' };
+    }
+    if (/tricep|pushdown|skullcrusher|skull\s*crusher|overhead\s*ext|kickback|close\s*grip|dip/.test(n)) {
+      const comp = /dip|close\s*grip/.test(n);
+      return { muscleGroup: 'Triceps', category: comp ? 'Compound Push' : 'Isolation', isWarmup: false, isCardio: false, tier: comp ? 'upper_compound' : 'isolation' };
+    }
+    if (CORE_RE.test(n)) {
+      return { muscleGroup: 'Core', category: 'Core / Stability', isWarmup: false, isCardio: false, tier: 'core' };
+    }
+    if (LOWER_COMPOUND_RE.test(n)) {
+      return { muscleGroup: 'Legs', category: 'Lower Body', isWarmup: false, isCardio: false, tier: 'lower_compound' };
+    }
+    if (UPPER_PUSH_RE.test(n)) {
+      return { muscleGroup: 'Chest', category: 'Compound Push', isWarmup: false, isCardio: false, tier: 'upper_compound' };
+    }
+    if (UPPER_PULL_RE.test(n)) {
+      return { muscleGroup: 'Back', category: 'Compound Pull', isWarmup: false, isCardio: false, tier: 'upper_compound' };
+    }
+    return { muscleGroup: 'Full Body', category: 'Isolation', isWarmup: false, isCardio: false, tier: 'isolation' };
+  };
+
+  // --- Physiology-Accurate Per-Exercise Burn Calculator (Exercise + Sets + Reps + Weight + BW + Duration) ---
+  const calcExerciseBurnMET = (ex = {}) => {
+    const bw = Math.max(40, App.toNum(App.getLatestWeight?.(), App.state?.settings?.startWeight || 75));
+    const name = String(ex.name || '').trim();
+    const n = name.toLowerCase();
+    const sets = Array.isArray(ex.sets) ? ex.sets : [];
+    const totalSets = Math.max(1, sets.length);
+    const duration = Math.max(1, App.toNum(ex.duration, Math.max(3, totalSets * 3)));
+    const cls = classifyExerciseLocal(name);
+    const kcalPerMinPerMet = (3.5 * bw) / 200;
+
+    // 1. Warm-up / Stretching / Mobility (realistic ~2.2 - 2.7 MET)
+    if (cls.isWarmup) {
+      let met = 2.4;
+      if (/stretch|foam|cool[\s-]?down|yoga|decompression/.test(n)) met = 2.2;
+      else if (/dynamic|jump|band|cardio/.test(n)) met = 2.8;
+      const caloriesBurned = Math.max(1, Math.round(met * kcalPerMinPerMet * duration));
+      return { caloriesBurned, metUsed: Number(met.toFixed(1)), burnSource: 'ACSM_MET' };
+    }
+
+    // 2. Cardio / Conditioning (continuous activity)
+    if (cls.isCardio) {
+      let met = 7.0;
+      if (/sprint|hiit|jump\s*rope|skipping|burpee|battle\s*rope|crossfit/.test(n)) met = 9.8;
+      else if (/run|jog|treadmill/.test(n)) met = /walk/.test(n) ? 4.8 : 8.8;
+      else if (/stair|row|assault/.test(n)) met = 7.8;
+      else if (/cycle|cycling|bike|spin|elliptical|swim|boxing/.test(n)) met = 6.8;
+      else if (/incline.*walk/.test(n)) met = 5.4;
+      else if (/walk/.test(n)) met = 3.8;
+      const caloriesBurned = Math.max(1, Math.round(met * kcalPerMinPerMet * duration));
+      return { caloriesBurned, metUsed: Number(met.toFixed(1)), burnSource: 'ACSM_MET' };
+    }
+
+    // 3. Resistance Training: Active TUT + Elevated Inter-Set Recovery + Direct Mechanical Load Work
+    const tierSpec = {
+      lower_compound: { activeMet: 7.5, restMet: 2.4, secPerRep: 4.0, kcalPerTon: 7.2, bwFrac: 0.55 },
+      upper_compound: { activeMet: 6.2, restMet: 2.1, secPerRep: 3.5, kcalPerTon: 6.0, bwFrac: 0.65 },
+      core:           { activeMet: 4.5, restMet: 1.7, secPerRep: 3.2, kcalPerTon: 4.5, bwFrac: 0.25 },
+      isolation:      { activeMet: 4.3, restMet: 1.6, secPerRep: 3.0, kcalPerTon: 4.5, bwFrac: 0.10 },
+    }[cls.tier] || { activeMet: 4.5, restMet: 1.7, secPerRep: 3.2, kcalPerTon: 4.8, bwFrac: 0.15 };
+
+    const isBodyweightMove = /push[\s-]?up|pull[\s-]?up|chin[\s-]?up|dip|lunge|squat|plank|crunch|sit[\s-]?up|leg\s*raise|step[\s-]?up|inverted\s*row/.test(n);
+    const isAddedBwMove = /pull[\s-]?up|chin[\s-]?up|dip/.test(n);
+
+    let totalReps = 0;
+    let totalVolumeKg = 0;
+    sets.forEach((s) => {
+      const r = Math.max(0, Math.round(App.toNum(s?.reps, 0)));
+      const w = Math.max(0, App.toNum(s?.weight, 0));
+      totalReps += r;
+      let effWeight = w;
+      if (w > 0 && isAddedBwMove) effWeight = bw * 0.85 + w;
+      else if (w === 0 && isBodyweightMove) effWeight = bw * tierSpec.bwFrac;
+      totalVolumeKg += effWeight * r;
+    });
+
+    // Active lifting minutes vs elevated inter-set rest minutes
+    const activeMin = totalReps > 0
+      ? Math.min(duration * 0.72, (totalReps * tierSpec.secPerRep) / 60)
+      : Math.min(duration * 0.25, 1.0);
+    const restMin = Math.max(0, duration - activeMin);
+
+    // Relative load intensity factor (heavier weight relative to body weight => higher cardiovascular & EPOC demand)
+    const avgLoadPerRep = totalReps > 0 ? totalVolumeKg / totalReps : 0;
+    const relLoad = Math.min(2.0, avgLoadPerRep / bw);
+
+    const scaledActiveMet = tierSpec.activeMet * (0.82 + 0.32 * relLoad);
+    const scaledRestMet = tierSpec.restMet * (0.85 + 0.25 * relLoad);
+
+    const kcalActive = scaledActiveMet * kcalPerMinPerMet * activeMin;
+    const kcalRest = scaledRestMet * kcalPerMinPerMet * restMin;
+    const kcalMechanical = (totalVolumeKg / 1000) * tierSpec.kcalPerTon;
+
+    const caloriesBurned = Math.max(1, Math.round(kcalActive + kcalRest + kcalMechanical));
+    const effectiveMet = Number(Math.max(1.5, Math.min(14, caloriesBurned / (kcalPerMinPerMet * duration))).toFixed(1));
+
+    return { caloriesBurned, metUsed: effectiveMet, burnSource: 'ACSM_MET' };
+  };
+
+  const ensureExerciseDefaults = (ex) => {
+    if (!ex.id) ex.id = App.uid('ex');
+    if (!Array.isArray(ex.sets)) {
+      ex.sets = Array.from({ length: Math.max(1, Math.round(Number(ex.sets) || 3)) }, () => ({
+        weight: Number(ex.weight) || 0,
+        reps: Number(ex.reps) || 10,
+        done: false,
+      }));
+    }
+    if (!ex.muscleGroup || !ex.category) {
+      const c = classifyExerciseLocal(ex.name);
+      ex.muscleGroup ||= c.muscleGroup;
+      ex.category ||= c.category;
+    }
+    if (ex.duration === undefined || ex.duration === null) {
+      ex.duration = Math.max(4, (ex.sets?.length || 3) * 3);
+    }
+    if (ex.caloriesBurned === undefined || ex.caloriesBurned === null) {
+      Object.assign(ex, calcExerciseBurnMET(ex));
+    }
+    return ex;
+  };
+
+  // --- AI Per-Exercise Burn Estimator (Calibrated to BW, Exercise Type, Sets, Reps, Weights, Duration) ---
+  const estimateExerciseBurnAI = async (ex) => {
+    const fallback = calcExerciseBurnMET(ex);
+    try {
+      const bw = Math.max(40, App.toNum(App.getLatestWeight?.(), App.state?.settings?.startWeight || 75));
+      const sets = Array.isArray(ex.sets) ? ex.sets : [];
+      const setSummary = sets.map((s, i) => `Set ${i + 1}: ${s.reps || 0} reps @ ${s.weight || 0} kg`).join(', ');
+      const totalVol = sets.reduce((sum, s) => sum + (Number(s.reps) || 0) * (Number(s.weight) || 0), 0);
+      const duration = Math.max(1, App.toNum(ex.duration, 9));
+
+      const prompt = [
+        'You are an ACSM-certified exercise physiologist. Calculate realistic calories burned for this single exercise.',
+        `User Body Weight: ${bw} kg.`,
+        `Exercise: "${ex.name}" | Muscle: ${ex.muscleGroup || 'Auto'} | Duration (including inter-set rest): ${duration} min.`,
+        `Logged Sets (${sets.length}): ${setSummary || 'None'} | Total Lifted Weight Volume: ${Math.round(totalVol)} kg.`,
+        'Strict physiological guidelines:',
+        '- Warm-ups / stretching / mobility are low intensity (~2.2-2.8 MET). Never rate warm-ups like heavy strength training.',
+        '- Isolation lifts (curls, raises, extensions) recruit smaller muscles (~2.5-3.8 net MET including rest).',
+        '- Upper-body compounds (bench/incline press, rows) scale strongly with total sets, reps, and lifted weight relative to body weight (~3.5-5.5 net MET including rest).',
+        '- Lower-body compounds (squat, deadlift, leg press) burn more (~4.5-6.8 net MET including rest).',
+        '- Cardio exercises are continuous (walking ~3.8, incline walk ~5.4, cycling ~6.8, running ~8.8, HIIT ~9.8 MET).',
+        '- Account for realistic inter-set rest within the total duration.',
+        'Return ONLY valid JSON: {"caloriesBurned": integer, "metUsed": number, "muscleGroup": string, "category": string}',
+      ].join('\n');
+
+      const data = await callGemini({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+      });
+      const parsed = extractJsonText(data);
+      const kcal = Math.max(1, Math.min(1500, Math.round(Number(parsed.caloriesBurned) || fallback.caloriesBurned)));
+      const met = Number(parsed.metUsed) || fallback.metUsed;
+      return {
+        caloriesBurned: kcal,
+        metUsed: Number(met.toFixed(1)),
+        burnSource: 'AI',
+        muscleGroup: App.MUSCLE_GROUPS?.includes(parsed.muscleGroup) ? parsed.muscleGroup : ex.muscleGroup,
+        category: App.EXERCISE_CATEGORIES?.includes(parsed.category) ? parsed.category : ex.category,
+      };
+    } catch {
+      return fallback;
+    }
+  };
+
+  const classifyExerciseAI = async (name) => {
+    const local = classifyExerciseLocal(name);
+    try {
+      const prompt = `Classify the exercise "${name}" into one primary muscleGroup from [${(App.MUSCLE_GROUPS || []).join(', ')}] and one category from [${(App.EXERCISE_CATEGORIES || []).join(', ')}]. Return ONLY JSON: {"muscleGroup":"...","category":"..."}`;
+      const data = await callGemini({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+      });
+      const parsed = extractJsonText(data);
+      return {
+        muscleGroup: App.MUSCLE_GROUPS?.includes(parsed.muscleGroup) ? parsed.muscleGroup : local.muscleGroup,
+        category: App.EXERCISE_CATEGORIES?.includes(parsed.category) ? parsed.category : local.category,
+      };
+    } catch {
+      return { muscleGroup: local.muscleGroup, category: local.category };
+    }
+  };
+
+  // --- Meal Macro Estimator (Local Fallback + Gemini AI) ---
+  const estimateMealMacrosLocal = (text = '') => {
+    const s = String(text).toLowerCase();
+    const db = [
+      [/chicken\s*breast|grilled\s*chicken/, 165, 31, 0, 4],
+      [/chicken/, 220, 27, 2, 11],
+      [/egg\s*white/, 17, 4, 0, 0],
+      [/egg/, 72, 6, 1, 5],
+      [/whey|protein\s*shake|scoop/, 120, 24, 3, 2],
+      [/paneer|cottage\s*cheese/, 265, 18, 4, 20],
+      [/tofu/, 140, 15, 3, 8],
+      [/fish|salmon|tuna/, 200, 26, 0, 10],
+      [/rice|biryani|pulao/, 210, 4, 45, 2],
+      [/roti|chapati|paratha|naan/, 110, 3, 21, 2],
+      [/oat|oatmeal/, 190, 7, 33, 4],
+      [/bread|toast/, 85, 3, 16, 1],
+      [/banana/, 105, 1, 27, 0],
+      [/apple|fruit/, 95, 0, 25, 0],
+      [/milk|curd|yogurt|dahi/, 130, 8, 12, 5],
+      [/dal|lentil|rajma|chole/, 180, 10, 28, 3],
+      [/peanut\s*butter|almond|nut/, 180, 7, 6, 15],
+      [/salad|veggie|broccoli/, 75, 3, 12, 2],
+    ];
+    let cal = 0, pro = 0, carb = 0, fat = 0, hits = 0;
+    db.forEach(([re, c, p, cb, f]) => {
+      if (re.test(s)) {
+        const qtyMatch = s.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:x\\s*)?${re.source}`));
+        const mult = qtyMatch ? Math.min(8, Math.max(0.5, Number(qtyMatch[1]))) : 1;
+        cal += c * mult; pro += p * mult; carb += cb * mult; fat += f * mult; hits++;
+      }
+    });
+    if (!hits) return { calories: 380, protein: 22, carbs: 42, fat: 12, source: 'LOCAL' };
+    return {
+      calories: Math.round(cal),
+      protein: Math.round(pro),
+      carbs: Math.round(carb),
+      fat: Math.round(fat),
+      source: 'LOCAL',
+    };
+  };
+
+  const estimateMealMacrosAI = async (mealText) => {
+    const fallback = estimateMealMacrosLocal(mealText);
+    try {
+      const prompt = `Estimate accurate nutrition macros for this meal: "${mealText}". Return ONLY valid JSON: {"calories": integer, "protein": integer, "carbs": integer, "fat": integer}`;
+      const data = await callGemini({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+      });
+      const parsed = extractJsonText(data);
+      return {
+        calories: Math.max(0, Math.round(Number(parsed.calories) || fallback.calories)),
+        protein: Math.max(0, Math.round(Number(parsed.protein) || fallback.protein)),
+        carbs: Math.max(0, Math.round(Number(parsed.carbs) || fallback.carbs)),
+        fat: Math.max(0, Math.round(Number(parsed.fat) || fallback.fat)),
+        source: 'AI',
+      };
+    } catch (err) {
+      return { ...fallback, error: err?.message };
+    }
+  };
+
+  // --- Food Vision AI Scanner (Accepts Compressed JPEG Base64) ---
+  const analyzeFoodImageAI = async (base64Data, mimeType = 'image/jpeg') => {
+    const prompt = [
+      'Identify the food/meal in this photo and estimate realistic portion size and nutrition macros.',
+      'Return ONLY valid JSON: {"name": "concise meal title with portions", "calories": integer, "protein": integer, "carbs": integer, "fat": integer}',
+    ].join('\n');
+    const data = await callGemini({
+      contents: [{
+        parts: [
+          { text: prompt },
+          { inlineData: { mimeType, data: base64Data } },
+        ],
+      }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+    });
+    const parsed = extractJsonText(data);
+    return {
+      name: String(parsed.name || 'Scanned Meal').trim(),
+      calories: Math.max(0, Math.round(Number(parsed.calories) || 0)),
+      protein: Math.max(0, Math.round(Number(parsed.protein) || 0)),
+      carbs: Math.max(0, Math.round(Number(parsed.carbs) || 0)),
+      fat: Math.max(0, Math.round(Number(parsed.fat) || 0)),
+    };
+  };
+
+  Object.assign(App, {
+    callGemini,
+    compressImageFile,
+    classifyExerciseLocal,
+    classifyExerciseAI,
+    calcExerciseBurnMET,
+    ensureExerciseDefaults,
+    estimateExerciseBurnAI,
+    estimateBurnAI: estimateExerciseBurnAI,
+    estimateMealMacrosLocal,
+    estimateMealMacrosAI,
+    estimateMacrosAI: estimateMealMacrosAI,
+    analyzeFoodImageAI,
+    scanFoodImageAI: analyzeFoodImageAI,
+  });
+}
+
+export default registerAI;
