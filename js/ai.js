@@ -1,5 +1,11 @@
 // FitWith_RD — AI Engine, Bulletproof Mobile Image Prep & Calibrated Burn Calculator
 export function registerAI(App) {
+  const pickNum = (value, fallback) => {
+    if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return fallback;
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.round(number)) : fallback;
+  };
+
   const fetchWithBackoff = async (url, options, retries = 2) => {
     for (let i = 0; i < retries; i++) {
       const res = await fetch(url, options);
@@ -384,6 +390,7 @@ export function registerAI(App) {
   const estimateMealMacrosLocal = (text = '') => {
     const s = String(text).toLowerCase();
     const db = [
+      [/\b(?:black tea|green tea|herbal tea|tea without sugar|black coffee|espresso|americano|water|diet soda|zero)\b/, 2, 0, 0, 0, true],
       [/chicken\s*breast|grilled\s*chicken/, 165, 31, 0, 4],
       [/chicken/, 220, 27, 2, 11],
       [/egg\s*white/, 17, 4, 0, 0],
@@ -404,9 +411,10 @@ export function registerAI(App) {
       [/salad|veggie|broccoli/, 75, 3, 12, 2],
     ];
     let cal = 0, pro = 0, carb = 0, fat = 0, hits = 0;
-    db.forEach(([re, c, p, cb, f]) => {
+    db.forEach(([re, c, p, cb, f, isDrink]) => {
       if (re.test(s)) {
-        const qtyMatch = s.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:x\\s*)?${re.source}`));
+        const units = isDrink ? '(?:cups?|mugs?|glasses?)\\s*(?:of\\s*)?' : '';
+        const qtyMatch = s.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${units})?(?:x\\s*)?${re.source}`));
         const mult = qtyMatch ? Math.min(8, Math.max(0.5, Number(qtyMatch[1]))) : 1;
         cal += c * mult; pro += p * mult; carb += cb * mult; fat += f * mult; hits++;
       }
@@ -425,10 +433,10 @@ export function registerAI(App) {
       });
       const parsed = extractJsonText(data);
       return {
-        calories: Math.max(0, Math.round(Number(parsed.calories) || fallback.calories)),
-        protein: Math.max(0, Math.round(Number(parsed.protein) || fallback.protein)),
-        carbs: Math.max(0, Math.round(Number(parsed.carbs) || fallback.carbs)),
-        fat: Math.max(0, Math.round(Number(parsed.fat) || fallback.fat)),
+        calories: pickNum(parsed.calories, fallback.calories),
+        protein: pickNum(parsed.protein, fallback.protein),
+        carbs: pickNum(parsed.carbs, fallback.carbs),
+        fat: pickNum(parsed.fat, fallback.fat),
         source: 'AI',
       };
     } catch (err) {
@@ -453,10 +461,10 @@ export function registerAI(App) {
     const parsed = extractJsonText(data);
     return {
       name: String(parsed.name || 'Scanned Meal').trim(),
-      calories: Math.max(0, Math.round(Number(parsed.calories) || 0)),
-      protein: Math.max(0, Math.round(Number(parsed.protein) || 0)),
-      carbs: Math.max(0, Math.round(Number(parsed.carbs) || 0)),
-      fat: Math.max(0, Math.round(Number(parsed.fat) || 0)),
+      calories: pickNum(parsed.calories, 0),
+      protein: pickNum(parsed.protein, 0),
+      carbs: pickNum(parsed.carbs, 0),
+      fat: pickNum(parsed.fat, 0),
     };
   };
 
