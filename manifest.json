@@ -1,0 +1,16 @@
+{
+  "name": "FitWith_RD — Personal Fitness & Nutrition",
+  "short_name": "FitWith_RD",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F6FA",
+  "theme_color": "#F43F5E",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

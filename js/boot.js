@@ -1,0 +1,75 @@
+export default function registerBoot(App) {
+      const NAV_ITEMS = [
+        { id: 'overview', label: 'Overview', sub: 'Daily compliance, vitals & 7-day insights', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
+        { id: 'nutrition', label: 'Nutrition', sub: 'Meals, AI macros & Food Vision scanner', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 3v7a3 3 0 003 3v8M7 3v7M10 3v7M17 3v18m0-18a3 3 0 013 3v4a3 3 0 01-3 3"/>' },
+        { id: 'gym', label: 'Workouts', sub: 'Manual logging, PRs, burn & 7-day log', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>' },
+        { id: 'biometrics', label: 'Weight', sub: 'Weekly weigh-ins & long-term trends', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M17 7h4v4"/>' },
+        { id: 'settings', label: 'Settings', sub: 'Targets, auto-macros, account & exports', icon: '<circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>' },
+      ];
+
+      App.renderNav = () => {
+        document.getElementById('desktop-nav').innerHTML = NAV_ITEMS.map((n) => `<button data-nav="${n.id}" class="nav-pill w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-muted hover:text-ink hover:bg-subtle transition ${App.state.view === n.id ? 'active' : ''}"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${n.icon}</svg><span>${n.label}</span></button>`).join('');
+        document.getElementById('mobile-nav').innerHTML = NAV_ITEMS.map((n) => `<button data-nav="${n.id}" class="mobile-tab flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium text-muted ${App.state.view === n.id ? 'active' : ''}"><svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${n.icon}</svg><span>${n.label}</span></button>`).join('');
+        document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => { App.state.view = b.dataset.nav; App.renderView(); }));
+        const cur = NAV_ITEMS.find((n) => n.id === App.state.view) || NAV_ITEMS[0];
+        document.getElementById('page-title').textContent = cur.label;
+        document.getElementById('page-subtitle').textContent = cur.sub;
+      };
+
+      App.renderView = () => {
+        App.destroyCharts(); App.renderNav();
+        const main = document.getElementById('app-main');
+        if (App.state.view === 'overview') App.renderOverview(main);
+        else if (App.state.view === 'nutrition') App.renderNutrition(main);
+        else if (App.state.view === 'gym') App.renderGym(main);
+        else if (App.state.view === 'biometrics') App.renderBiometrics(main);
+        else App.renderSettings(main);
+      };
+
+      window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); App.runtime.deferredInstallPrompt = e; });
+      document.getElementById('btn-footer-privacy')?.addEventListener('click', () => App.openModal('Privacy Policy — FitWith_RD', `
+        <div class="space-y-3 text-xs text-muted leading-relaxed">
+          <p><strong class="text-ink">Your fitness data stays strictly yours.</strong> FitWith_RD uses local-first caching with zero ad trackers.</p>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Local Storage:</strong> Meals, workouts, weekly weigh-ins, and vitals cache privately on your device for offline gym use.</li>
+            <li><strong>Private Cloud Sync:</strong> When signed in, records are isolated per user ID via strict Firestore Security Rules.</li>
+            <li><strong>AI Processing:</strong> Meal text, food photos, and exercise names are sent only when you press an AI button.</li>
+          </ul>
+          <p class="pt-2 border-t border-line">Contact: <a href="mailto:duttard07@gmail.com" class="text-skyc hover:underline">duttard07@gmail.com</a></p>
+        </div>`));
+
+      document.getElementById('btn-footer-disclaimer')?.addEventListener('click', () => App.openModal('Health & Fitness Disclaimer', `
+        <div class="space-y-3 text-xs text-muted leading-relaxed">
+          <p><strong class="text-ink">Informational Tracking Tool Only:</strong> Auto-calculated macros, adaptive calorie suggestions, AI food vision macros, and ACSM MET workout burn values are physiological estimates.</p>
+          <p>FitWith_RD does not provide medical advice or diagnosis. Consult a physician or registered dietitian before making major diet or training changes.</p>
+          <p class="pt-2 border-t border-line">Built by <strong class="text-ink">Rupan Dutta</strong> (<a href="https://instagram.com/aghori_banda" target="_blank" rel="noopener noreferrer" class="text-brand hover:underline">@aghori_banda</a>)</p>
+        </div>`));
+
+      document.getElementById('btn-footer-install')?.addEventListener('click', () => App.openModal('Install FitWith_RD (PWA)', `
+        <div class="space-y-4 text-xs text-muted leading-relaxed">
+          <p>Install <strong class="text-ink">FitWith_RD</strong> on your phone or desktop home screen for a full-screen native app experience — completely free.</p>
+          ${App.runtime.deferredInstallPrompt ? '<button id="btn-pwa-go" class="w-full py-2.5 rounded-xl bg-brand text-white font-semibold">Install App Now</button>' : ''}
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="bg-subtle border border-line rounded-xl p-3 space-y-1"><div class="font-semibold text-ink">iPhone (Safari)</div><p>Open live URL → tap <strong>Share</strong> → <strong>Add to Home Screen</strong>.</p></div>
+            <div class="bg-subtle border border-line rounded-xl p-3 space-y-1"><div class="font-semibold text-ink">Android (Chrome)</div><p>Open live URL → tap <strong>⋮ Menu</strong> → <strong>Install app</strong>.</p></div>
+          </div>
+        </div>`, () => {
+        document.getElementById('btn-pwa-go')?.addEventListener('click', async () => {
+          if (!App.runtime.deferredInstallPrompt) return;
+          App.runtime.deferredInstallPrompt.prompt(); await App.runtime.deferredInstallPrompt.userChoice;
+          App.runtime.deferredInstallPrompt = null; App.closeModal();
+        });
+      }));
+
+      document.getElementById('global-date')?.addEventListener('change', (e) => { if (e.target.value) { App.state.selectedDate = e.target.value; App.renderView(); } });
+      document.getElementById('btn-date-prev')?.addEventListener('click', () => { App.state.selectedDate = App.shiftDateKey(App.state.selectedDate, -1); App.syncDateInput(); App.renderView(); });
+      document.getElementById('btn-date-next')?.addEventListener('click', () => { App.state.selectedDate = App.shiftDateKey(App.state.selectedDate, 1); App.syncDateInput(); App.renderView(); });
+      document.getElementById('btn-date-today')?.addEventListener('click', () => { App.state.selectedDate = App.formatDateKey(); App.syncDateInput(); App.renderView(); });
+      document.getElementById('btn-theme-toggle')?.addEventListener('click', async () => { App.state.settings.theme = App.isDark() ? 'light' : 'dark'; App.applyTheme(); await App.persistDoc('settings', 'main', App.state.settings); App.renderView(); });
+      document.getElementById('modal-close')?.addEventListener('click', App.closeModal);
+      document.getElementById('modal-root')?.addEventListener('click', (e) => { if (e.target.id === 'modal-root') App.closeModal(); });
+      window.addEventListener('keydown', (e) => { if (e.key === 'Escape') App.closeModal(); });
+      const fy = document.getElementById('footer-year'); if (fy) fy.textContent = String(new Date().getFullYear());
+
+      App.loadLocal(); App.applyTheme(); App.syncDateInput(); App.initCloudSync(); App.renderView();
+    }
