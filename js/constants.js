@@ -16,21 +16,21 @@ export default function registerConstants(App) {
         modules: { water: true, steps: true, sleep: true }, theme: 'light',
       };
       const DEFAULT_TEMPLATES = [
-        { id: 'tpl-push', name: 'Push', exercises: [
+        { id: 'tpl-push', name: 'Push Day', exercises: [
           { name: 'Barbell Bench Press', sets: 4, reps: 8, weight: 60, duration: 12, muscleGroup: 'Chest', category: 'Compound Push' },
           { name: 'Incline Dumbbell Press', sets: 3, reps: 10, weight: 22.5, duration: 10, muscleGroup: 'Chest', category: 'Compound Push' },
           { name: 'Overhead Shoulder Press', sets: 3, reps: 10, weight: 35, duration: 10, muscleGroup: 'Shoulders', category: 'Compound Push' },
           { name: 'Lateral Raises', sets: 4, reps: 15, weight: 10, duration: 8, muscleGroup: 'Shoulders', category: 'Isolation' },
           { name: 'Tricep Rope Pushdown', sets: 3, reps: 12, weight: 25, duration: 8, muscleGroup: 'Triceps', category: 'Isolation' },
         ]},
-        { id: 'tpl-pull', name: 'Pull', exercises: [
+        { id: 'tpl-pull', name: 'Pull Day', exercises: [
           { name: 'Deadlift', sets: 3, reps: 5, weight: 100, duration: 14, muscleGroup: 'Back', category: 'Compound Pull' },
           { name: 'Lat Pulldown', sets: 4, reps: 10, weight: 55, duration: 10, muscleGroup: 'Back', category: 'Compound Pull' },
           { name: 'Seated Cable Row', sets: 3, reps: 12, weight: 50, duration: 9, muscleGroup: 'Back', category: 'Compound Pull' },
           { name: 'Face Pulls', sets: 3, reps: 15, weight: 20, duration: 7, muscleGroup: 'Shoulders', category: 'Isolation' },
           { name: 'Dumbbell Bicep Curls', sets: 3, reps: 12, weight: 12.5, duration: 8, muscleGroup: 'Biceps', category: 'Isolation' },
         ]},
-        { id: 'tpl-legs', name: 'Legs', exercises: [
+        { id: 'tpl-legs', name: 'Leg Day', exercises: [
           { name: 'Barbell Back Squat', sets: 4, reps: 8, weight: 80, duration: 14, muscleGroup: 'Legs', category: 'Lower Body' },
           { name: 'Romanian Deadlift', sets: 3, reps: 10, weight: 70, duration: 11, muscleGroup: 'Legs', category: 'Lower Body' },
           { name: 'Leg Press', sets: 3, reps: 12, weight: 140, duration: 10, muscleGroup: 'Legs', category: 'Lower Body' },

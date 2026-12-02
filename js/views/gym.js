@@ -7,7 +7,7 @@ export function registerGym(App) {
 
   const syncSessionDuration = (day) => {
     const sum = (day.gym.exercises || []).reduce((acc, ex) => acc + Math.max(0, App.toNum(ex.duration, 0)), 0);
-    if (sum > 0) day.gym.duration = Math.round(sum);
+    day.gym.duration = Math.round(sum);
   };
 
   const recalcBurnIfAuto = (ex) => {
@@ -43,6 +43,7 @@ export function registerGym(App) {
 
     if (!state._expandedExIds) state._expandedExIds = {};
     if (state._logMuscleFilter === undefined) state._logMuscleFilter = 'All';
+    if (state._logCategoryFilter === undefined) state._logCategoryFilter = 'All';
 
     const MUSCLES = App.MUSCLE_GROUPS || ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Legs', 'Core', 'Cardio', 'Full Body'];
     const CATS = App.EXERCISE_CATEGORIES || ['Compound Push', 'Compound Pull', 'Lower Body', 'Isolation', 'Core / Stability', 'Cardio / Conditioning'];
@@ -93,9 +94,11 @@ export function registerGym(App) {
       });
     });
 
-    const filtered7Rows = state._logMuscleFilter === 'All'
-      ? last7Rows
-      : last7Rows.filter((r) => r.muscleGroup === state._logMuscleFilter);
+    const filtered7Rows = last7Rows.filter((r) =>
+      (state._logMuscleFilter === 'All' || r.muscleGroup === state._logMuscleFilter) &&
+      (state._logCategoryFilter === 'All' || r.category === state._logCategoryFilter)
+    );
+    const sessionDuration = Math.round(App.toNum(day.gym.duration, totalDur) || totalDur);
 
     const statusBtnCls = (st) =>
       day.gym.status === st
@@ -111,7 +114,7 @@ export function registerGym(App) {
               <div class="flex flex-wrap items-center gap-4 mt-1 text-sm">
                 <span><strong id="gym-kpi-sets">${totalSets}</strong> <span class="text-muted text-xs">sets</span></span>
                 <span><strong id="gym-kpi-vol">${Math.round(totalVol).toLocaleString()}</strong> <span class="text-muted text-xs">kg vol</span></span>
-                <span><strong id="gym-kpi-dur">${Math.round(totalDur)}</strong> <span class="text-muted text-xs">min</span></span>
+                <label class="inline-flex items-center gap-1"><input id="gym-kpi-dur" type="number" min="0" value="${sessionDuration}" aria-label="Session duration in minutes" class="w-14 rounded-lg px-1.5 py-1 text-center text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /><span class="text-muted text-xs">min</span></label>
                 <span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs font-bold">
                   🔥 <span id="gym-kpi-burn">${totalBurn}</span> kcal burn
                 </span>
@@ -123,6 +126,11 @@ export function registerGym(App) {
               <button type="button" data-gym-status="skipped" class="px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${statusBtnCls('skipped')}">Skipped</button>
               <button type="button" data-gym-status="unlogged" class="px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs text-muted hover:text-rose-500 transition">Reset</button>
             </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-2 border-t border-slate-200 dark:border-slate-800">
+            <label for="gym-session-notes" class="sm:col-span-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Session Notes</label>
+            <input id="gym-session-notes" type="text" maxlength="500" value="${esc(day.gym.notes || '')}" placeholder="How did the session go?" class="sm:col-span-10 w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
           </div>
 
           <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
@@ -180,7 +188,10 @@ export function registerGym(App) {
             <div class="sm:col-span-1">
               <input id="new-ex-wt" type="number" min="0" step="0.5" value="0" placeholder="kg" title="Weight (kg)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="sm:col-span-2">
+            <div class="sm:col-span-1">
+              <input id="new-ex-duration" type="number" min="1" max="180" value="9" placeholder="min" title="Duration (min)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            </div>
+            <div class="sm:col-span-1">
               <button id="btn-add-exercise" type="button" class="w-full h-full px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">+ Add</button>
             </div>
           </div>
@@ -217,6 +228,8 @@ export function registerGym(App) {
                     </div>
                   </div>
                   <div class="flex items-center gap-2">
+                    <button type="button" data-move-ex="${esc(ex.id)}" data-delta="-1" aria-label="Move ${esc(ex.name)} up" title="Move up" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1 rounded-lg text-xs font-bold text-muted hover:text-brand disabled:opacity-30">↑</button>
+                    <button type="button" data-move-ex="${esc(ex.id)}" data-delta="1" aria-label="Move ${esc(ex.name)} down" title="Move down" ${idx === day.gym.exercises.length - 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg text-xs font-bold text-muted hover:text-brand disabled:opacity-30">↓</button>
                     <button type="button" data-ai-ex-burn="${esc(ex.id)}" class="px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500 hover:text-white text-[11px] font-semibold transition">Calc [AI]</button>
                     <button type="button" data-del-ex="${esc(ex.id)}" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-500/10">×</button>
                     <span class="text-xs text-muted font-bold px-1">${expanded ? '▲' : '▼'}</span>
@@ -298,6 +311,7 @@ export function registerGym(App) {
             </div>
             <div class="flex flex-wrap gap-2">
               <button id="btn-export-7d" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">Export 7D (.xlsx)</button>
+              <button id="btn-export-7d-csv" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">Export 7D (.csv)</button>
               <button id="btn-sample-xlsx" type="button" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Sample .xlsx</button>
               <label class="relative overflow-hidden cursor-pointer px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">
                 Import .xlsx
@@ -311,6 +325,12 @@ export function registerGym(App) {
               <button type="button" data-filter-muscle="${esc(m)}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${state._logMuscleFilter === m ? 'bg-brand text-white' : 'bg-slate-100 dark:bg-slate-800 text-muted hover:text-slate-900 dark:hover:text-white'}">${esc(m)}</button>
             `).join('')}
           </div>
+          <label class="inline-flex items-center gap-2 text-xs text-muted">Category
+            <select id="gym-category-filter" class="rounded-lg px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <option value="All" ${state._logCategoryFilter === 'All' ? 'selected' : ''}>All Categories</option>
+              ${CATS.map((c) => `<option value="${esc(c)}" ${state._logCategoryFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+            </select>
+          </label>
 
           ${filtered7Rows.length ? `
             <div class="overflow-x-auto">
@@ -362,7 +382,7 @@ export function registerGym(App) {
       const elBurn = document.getElementById('gym-kpi-burn');
       if (elSets) elSets.textContent = sCnt;
       if (elVol) elVol.textContent = Math.round(vSum).toLocaleString();
-      if (elDur) elDur.textContent = Math.round(dSum);
+      if (elDur) elDur.value = Math.round(dSum);
       if (elBurn) elBurn.textContent = bSum;
 
       if (changedEx) {
@@ -384,6 +404,16 @@ export function registerGym(App) {
         persistDay(dk, day);
         App.renderView();
       });
+    });
+
+    document.getElementById('gym-kpi-dur')?.addEventListener('input', (e) => {
+      day.gym.duration = Math.max(0, Math.round(App.toNum(e.target.value, 0)));
+      persistDay(dk, day);
+    });
+
+    document.getElementById('gym-session-notes')?.addEventListener('input', (e) => {
+      day.gym.notes = e.target.value;
+      persistDay(dk, day);
     });
 
     // Templates APPEND to bottom without deleting manually added exercises
@@ -487,11 +517,12 @@ export function registerGym(App) {
       const setsCount = Math.max(1, Math.min(15, Math.round(App.toNum(document.getElementById('new-ex-sets')?.value, 3))));
       const repsVal = Math.max(1, Math.round(App.toNum(document.getElementById('new-ex-reps')?.value, 10)));
       const wtVal = Math.max(0, App.toNum(document.getElementById('new-ex-wt')?.value, 0));
+      const duration = Math.max(1, Math.min(180, Math.round(App.toNum(document.getElementById('new-ex-duration')?.value, 9))));
 
       const ex = App.ensureExerciseDefaults({
         id: App.uid('ex'),
         name,
-        duration: Math.max(4, setsCount * 3),
+        duration,
         sets: Array.from({ length: setsCount }, () => ({ weight: wtVal, reps: repsVal, done: false })),
       });
       Object.assign(ex, App.calcExerciseBurnMET(ex));
@@ -535,6 +566,18 @@ export function registerGym(App) {
         day.gym.exercises = day.gym.exercises.filter((ex) => ex.id !== id);
         delete state._expandedExIds[id];
         syncSessionDuration(day);
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-move-ex]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const index = day.gym.exercises.findIndex((ex) => ex.id === btn.dataset.moveEx);
+        const nextIndex = index + Number(btn.dataset.delta);
+        if (index < 0 || nextIndex < 0 || nextIndex >= day.gym.exercises.length) return;
+        [day.gym.exercises[index], day.gym.exercises[nextIndex]] = [day.gym.exercises[nextIndex], day.gym.exercises[index]];
         persistDay(dk, day);
         App.renderView();
       });
@@ -691,15 +734,20 @@ export function registerGym(App) {
         App.renderView();
       });
     });
+    document.getElementById('gym-category-filter')?.addEventListener('change', (e) => {
+      state._logCategoryFilter = e.target.value;
+      App.renderView();
+    });
 
     document.getElementById('btn-export-7d')?.addEventListener('click', () => {
-      if (typeof App.exportLast7DaysExcel === 'function') return App.exportLast7DaysExcel(dk);
+      if (typeof App.exportLast7Days === 'function') return App.exportLast7Days('xlsx');
       if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
       const ws = XLSX.utils.json_to_sheet(filtered7Rows.length ? filtered7Rows : [{ Note: 'No sessions in last 7 days' }]);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Last7Days');
       XLSX.writeFile(wb, `FitWith_RD_7Day_Workouts_${dk}.xlsx`);
     });
+    document.getElementById('btn-export-7d-csv')?.addEventListener('click', () => App.exportLast7Days('csv'));
 
     document.getElementById('btn-sample-xlsx')?.addEventListener('click', () => {
       if (typeof App.downloadSampleExcel === 'function') return App.downloadSampleExcel();

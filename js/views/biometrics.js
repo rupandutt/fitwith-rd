@@ -3,7 +3,27 @@ export default function registerBiometrics(App) {
         const { state, charts, shiftDateKey, persistDoc, removeDoc, showToast, renderView, isDark, DAYS_OF_WEEK, MUSCLE_COLORS } = App;
         const dk = state.selectedDate, s = state.settings, wi = App.getWeeklyWeighInStatus();
         const sortedW = Object.keys(state.weights).sort().reverse();
+        const latestWeight = App.getLatestWeight();
+        const latestWeightDate = sortedW[0] || 'No weigh-in';
+        const previousWeight = sortedW[1] ? Number(state.weights[sortedW[1]].weight) : null;
+        const weeklyChange = previousWeight === null ? null : Number((latestWeight - previousWeight).toFixed(1));
+        const weightRangeDays = state.bioVolumeRange === 365 ? Infinity : state.bioVolumeRange;
+        const weightKeys = Object.keys(state.weights).sort().filter((k) =>
+          weightRangeDays === Infinity || (k >= shiftDateKey(dk, -(weightRangeDays - 1)) && k <= dk)
+        );
         main.innerHTML = `
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Weight summary">
+            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Latest Weight</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="latest">${latestWeight.toFixed(1)} kg</div><div class="text-[10px] text-muted">${latestWeightDate}</div></div>
+            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Target Weight</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="target">${Number(s.targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">Goal</div></div>
+            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">To Target</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="to-target">${Math.abs(latestWeight - s.targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">${latestWeight >= s.targetWeight ? 'remaining' : 'below target'}</div></div>
+            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Change</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="change">${weeklyChange === null ? '—' : `${weeklyChange > 0 ? '+' : ''}${weeklyChange.toFixed(1)} kg`}</div><div class="text-[10px] text-muted">vs previous entry</div></div>
+          </div>
+
+          <div class="soft-card p-5 space-y-3">
+            <div class="flex items-center justify-between"><div><h3 class="font-display font-bold text-sm text-ink">Weight Trend</h3><p class="text-xs text-muted">Recorded weigh-ins over the selected range</p></div><span class="text-[11px] text-muted">${weightKeys.length} entries</span></div>
+            <div class="h-52"><canvas id="chart-bio-weight"></canvas></div>
+          </div>
+
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div class="soft-card p-5 lg:col-span-6 space-y-4">
               <div class="flex items-center justify-between">
@@ -54,6 +74,14 @@ export default function registerBiometrics(App) {
         document.querySelectorAll('[data-bv-range]').forEach((b) => b.addEventListener('click', () => { state.bioVolumeRange = Number(b.dataset.bvRange); renderView(); }));
 
         const gridColor = isDark() ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.06)', tickColor = isDark() ? '#94A3B8' : '#64748B';
+        charts.bw = new Chart(document.getElementById('chart-bio-weight'), {
+          type: 'line',
+          data: {
+            labels: weightKeys.length ? weightKeys.map((k) => k.slice(5)) : [dk.slice(5)],
+            datasets: [{ label: 'Weight (kg)', data: weightKeys.length ? weightKeys.map((k) => Number(state.weights[k].weight)) : [latestWeight], borderColor: '#F43F5E', backgroundColor: 'rgba(244,63,94,0.1)', fill: true, tension: 0.3, pointRadius: 4 }],
+          },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor, boxWidth: 10 } } }, scales: { y: { grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
+        });
         const weeksCount = Math.min(12, Math.max(4, Math.ceil(state.bioVolumeRange / 7))), weekLabels = [], activeMuscles = new Set(), weekBuckets = [];
         for (let w = weeksCount - 1; w >= 0; w--) {
           const endK = shiftDateKey(dk, -w * 7); weekLabels.push('W/' + shiftDateKey(endK, -6).slice(5));

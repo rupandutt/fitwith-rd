@@ -150,6 +150,7 @@ export function registerNutrition(App) {
           <div class="flex flex-wrap gap-2">
             <button id="btn-add-meal" type="button" class="px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">+ Log Meal</button>
             <button id="btn-save-fav" type="button" class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">★ Save as Favorite</button>
+            <button id="btn-clear-meal" type="button" class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Clear</button>
           </div>
         </div>
 
@@ -189,7 +190,10 @@ export function registerNutrition(App) {
                       <strong class="text-slate-700 dark:text-slate-200">${m.calories} kcal</strong> · P ${m.protein}g · C ${m.carbs}g · F ${m.fat}g
                     </div>
                   </div>
-                  <button type="button" data-meal-del="${esc(m.id)}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-500/10 transition shrink-0">Delete</button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" data-meal-duplicate="${esc(m.id)}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted hover:bg-slate-100 dark:hover:bg-slate-800 transition">+1</button>
+                  <button type="button" data-meal-del="${esc(m.id)}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-500/10 transition">Delete</button>
+                  </div>
                 </div>
               `).join('')}
             </div>
@@ -368,6 +372,16 @@ export function registerNutrition(App) {
       App.renderView();
     });
 
+    document.getElementById('btn-clear-meal')?.addEventListener('click', () => {
+      ['meal-name', 'meal-cal', 'meal-pro', 'meal-carb', 'meal-fat'].forEach((id) => {
+        document.getElementById(id).value = '';
+      });
+      document.getElementById('meal-cat').selectedIndex = 0;
+      document.getElementById('vision-preview-box')?.classList.add('hidden');
+      const preview = document.getElementById('vision-preview-img');
+      if (preview) preview.removeAttribute('src');
+    });
+
     document.getElementById('btn-save-fav')?.addEventListener('click', () => {
       const name = document.getElementById('meal-name')?.value.trim();
       if (!name) return showToast('Enter a meal name first', 'err');
@@ -412,6 +426,17 @@ export function registerNutrition(App) {
       btn.addEventListener('click', () => {
         day.meals = day.meals.filter((m) => m.id !== btn.dataset.mealDel);
         persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-meal-duplicate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const meal = day.meals.find((item) => item.id === btn.dataset.mealDuplicate);
+        if (!meal) return;
+        day.meals.unshift({ ...meal, id: App.uid('meal') });
+        persistDay(dk, day);
+        showToast(`Duplicated ${meal.name}`, 'ok');
         App.renderView();
       });
     });

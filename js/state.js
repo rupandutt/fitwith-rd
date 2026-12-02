@@ -4,6 +4,10 @@ export default function registerState(App) {
       const shiftDateKey = (k, delta) => { const d = parseDateKey(k); d.setDate(d.getDate() + delta); return formatDateKey(d); };
       const uid = (p = 'id') => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const toNum = (value, fallback = 0) => {
+        const number = Number(value);
+        return Number.isFinite(number) ? number : fallback;
+      };
 
       const state = {
         view: 'overview',
@@ -107,7 +111,7 @@ export default function registerState(App) {
       };
 
       Object.assign(App, {
-        formatDateKey, parseDateKey, shiftDateKey, uid, esc, state, charts, runtime,
+        formatDateKey, parseDateKey, shiftDateKey, uid, esc, toNum, state, charts, runtime,
         destroyCharts, isDark, applyTheme, syncDateInput, showToast, openModal, closeModal,
         getDayLog, getLatestWeight, calcAutoTargets, saveLocal, loadLocal,
       });

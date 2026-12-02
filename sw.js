@@ -1,10 +1,22 @@
-const CACHE = 'fitwith-rd-v8';
+const CACHE = 'fitwith-rd-v9';
 const ASSETS = [
   '/',
   '/index.html',
   '/css/styles.css',
   '/js/config.js',
   '/js/main.js',
+  '/js/constants.js',
+  '/js/state.js',
+  '/js/firebase.js',
+  '/js/ai.js',
+  '/js/analytics.js',
+  '/js/exports.js',
+  '/js/boot.js',
+  '/js/views/overview.js',
+  '/js/views/nutrition.js',
+  '/js/views/gym.js',
+  '/js/views/biometrics.js',
+  '/js/views/settings.js',
   '/manifest.json',
   '/icons/icon.svg',
 ];
@@ -23,15 +35,15 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
-  const req = e.request.destination === 'script' || e.request.destination === 'document'
+  const isFreshAsset = ['script', 'document', 'style'].includes(e.request.destination);
+  const req = isFreshAsset
     ? new Request(e.request, { cache: 'no-store' })
     : e.request;
   e.respondWith(
     fetch(req)
       .then((r) => {
         if (r && r.ok) {
-          const clone = r.clone();
-          caches.open(CACHE).then((ca) => ca.put(e.request, clone));
+          e.waitUntil(caches.open(CACHE).then((ca) => ca.put(e.request, r.clone())));
         }
         return r;
       })
