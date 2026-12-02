@@ -1,183 +1,746 @@
-export default function registerGym(App) {
-      App.renderGym = (main) => {
-        const { state, esc, uid, shiftDateKey, getDayLog, persistDoc, removeDoc, showToast, openModal, closeModal, renderView, MUSCLE_GROUPS, EXERCISE_CATEGORIES, MUSCLE_COLORS } = App;
-        const dk = state.selectedDate, log = getDayLog(dk);
-        log.gym.exercises.forEach(App.ensureExerciseDefaults);
-        const sum = App.getDaySummary(dk), priorMap = App.getPriorBests(dk);
-        const allCollapsed = log.gym.exercises.length > 0 && log.gym.exercises.every((e) => state.collapsedExIds.has(e.id));
+// FitWith_RD — Gym Logger (Latest Exercise on Top, Templates Append to Bottom, Live Accurate Burn)
+export function registerGym(App) {
+  const persistDay = (dk, day) => {
+    App.saveLocal();
+    if (typeof App.persistDoc === 'function') App.persistDoc('dailyLogs', dk, day);
+  };
 
-        const sessionMuscles = {};
-        log.gym.exercises.forEach((ex) => {
-          const m = ex.muscleGroup; sessionMuscles[m] ||= { exCount: 0, sets: 0, vol: 0, dur: 0, burn: 0 };
-          sessionMuscles[m].exCount++; sessionMuscles[m].sets += ex.sets.length;
-          sessionMuscles[m].vol += Math.round(ex.sets.reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0));
-          sessionMuscles[m].dur += Number(ex.duration) || 0; sessionMuscles[m].burn += Number(ex.caloriesBurned) || 0;
-        });
+  const syncSessionDuration = (day) => {
+    const sum = (day.gym.exercises || []).reduce((acc, ex) => acc + Math.max(0, App.toNum(ex.duration, 0)), 0);
+    if (sum > 0) day.gym.duration = Math.round(sum);
+  };
 
-        const last7 = [];
-        for (let i = 0; i < 7; i++) {
-          const k = shiftDateKey(dk, -i), l = state.dailyLogs[k];
-          if (!l || (!l.gym?.exercises?.length && (!l.gym?.status || l.gym.status === 'unlogged'))) continue;
-          const exs = (l.gym.exercises || []).map(App.ensureExerciseDefaults).filter((ex) => state.historyFilter === 'ALL' || ex.muscleGroup === state.historyFilter || ex.category === state.historyFilter);
-          if (state.historyFilter !== 'ALL' && !exs.length) continue;
-          last7.push({ dateKey: k, status: l.gym.status, exercises: exs, summary: App.getDaySummary(k) });
+  const recalcBurnIfAuto = (ex) => {
+    if (ex.burnSource !== 'MANUAL') {
+      Object.assign(ex, App.calcExerciseBurnMET(ex));
+    }
+  };
+
+  const getExerciseHistory = (name, beforeDateKey) => {
+    const target = String(name || '').trim().toLowerCase();
+    if (!target) return { bestWeight: 0, lastSession: null };
+    let bestWeight = 0;
+    let lastSession = null;
+    const keys = Object.keys(App.state.dailyLogs || {}).filter((k) => k < beforeDateKey).sort();
+    for (const k of keys) {
+      const exs = App.state.dailyLogs[k]?.gym?.exercises || [];
+      for (const ex of exs) {
+        if (String(ex.name || '').trim().toLowerCase() === target) {
+          const maxW = Math.max(0, ...(ex.sets || []).map((s) => Number(s.weight) || 0));
+          if (maxW > bestWeight) bestWeight = maxW;
+          lastSession = { date: k, sets: ex.sets || [] };
         }
+      }
+    }
+    return { bestWeight, lastSession };
+  };
 
-        main.innerHTML = `
-          <div class="soft-card p-5 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex flex-wrap gap-2">
-                ${[['completed', 'Gym Completed', 'bg-mint text-white border-mint'], ['rest', 'Rest Day', 'bg-skyc text-white border-skyc'], ['skipped', 'Skipped', 'bg-brand text-white border-brand'], ['unlogged', '↺ Reset Status', 'bg-subtle text-muted border-line']].map(([st, lbl, activeCls]) => `<button data-gym-status="${st}" class="px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${log.gym.status === st && st !== 'unlogged' ? activeCls : 'bg-subtle border-line text-muted hover:text-ink'}">${lbl}</button>`).join('')}
+  const renderGym = (main) => {
+    const { state, esc, showToast } = App;
+    const dk = state.selectedDate;
+    const day = App.getDayLog(dk);
+    day.gym.exercises = (day.gym.exercises || []).map((ex) => App.ensureExerciseDefaults(ex));
+
+    // Track expanded exercise IDs cleanly across re-renders
+    if (!state._expandedExIds) state._expandedExIds = {};
+    if (state._logMuscleFilter === undefined) state._logMuscleFilter = 'All';
+
+    const MUSCLES = App.MUSCLE_GROUPS || ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Legs', 'Core', 'Cardio', 'Full Body'];
+    const CATS = App.EXERCISE_CATEGORIES || ['Compound Push', 'Compound Pull', 'Lower Body', 'Isolation', 'Core / Stability', 'Cardio / Conditioning'];
+    const COLORS = App.MUSCLE_COLORS || {};
+
+    // Session totals & per-muscle breakdown
+    let totalSets = 0, totalVol = 0, totalDur = 0, totalBurn = 0;
+    const muscleMap = {};
+    day.gym.exercises.forEach((ex) => {
+      const sets = ex.sets || [];
+      const exVol = sets.reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+      const exDur = Math.max(0, App.toNum(ex.duration, 0));
+      const exBurn = Math.max(0, Math.round(App.toNum(ex.caloriesBurned, 0)));
+      totalSets += sets.length;
+      totalVol += exVol;
+      totalDur += exDur;
+      totalBurn += exBurn;
+
+      const mg = ex.muscleGroup || 'Full Body';
+      if (!muscleMap[mg]) muscleMap[mg] = { exercises: 0, sets: 0, volume: 0, duration: 0, burn: 0 };
+      muscleMap[mg].exercises++;
+      muscleMap[mg].sets += sets.length;
+      muscleMap[mg].volume += exVol;
+      muscleMap[mg].duration += exDur;
+      muscleMap[mg].burn += exBurn;
+    });
+
+    // Build Last 7 Days Activity Log
+    const last7Keys = Array.from({ length: 7 }, (_, i) => App.shiftDateKey(dk, -i));
+    const last7Rows = [];
+    last7Keys.forEach((k) => {
+      const dLog = App.state.dailyLogs?.[k];
+      if (!dLog?.gym?.exercises?.length) return;
+      dLog.gym.exercises.forEach((ex) => {
+        const sets = ex.sets || [];
+        const vol = sets.reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+        last7Rows.push({
+          date: k,
+          status: dLog.gym.status || 'completed',
+          name: ex.name,
+          muscleGroup: ex.muscleGroup || 'Full Body',
+          category: ex.category || 'Isolation',
+          setsCount: sets.length,
+          repsAvg: sets.length ? Math.round(sets.reduce((s, r) => s + (Number(r.reps) || 0), 0) / sets.length) : 0,
+          maxWeight: Math.max(0, ...sets.map((s) => Number(s.weight) || 0)),
+          volume: Math.round(vol),
+          duration: Math.round(App.toNum(ex.duration, 0)),
+          burn: Math.round(App.toNum(ex.caloriesBurned, 0)),
+        });
+      });
+    });
+
+    const filtered7Rows = state._logMuscleFilter === 'All'
+      ? last7Rows
+      : last7Rows.filter((r) => r.muscleGroup === state._logMuscleFilter);
+
+    const statusBtnCls = (st) =>
+      day.gym.status === st
+        ? 'bg-brand text-white border-brand'
+        : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800';
+
+    main.innerHTML = `
+      <div class="space-y-5">
+        <!-- Session Header & KPIs -->
+        <div class="soft-card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Workout Session · ${esc(dk)}</div>
+              <div class="flex flex-wrap items-center gap-4 mt-1 text-sm">
+                <span><strong id="gym-kpi-sets">${totalSets}</strong> <span class="text-muted text-xs">sets</span></span>
+                <span><strong id="gym-kpi-vol">${Math.round(totalVol).toLocaleString()}</strong> <span class="text-muted text-xs">kg vol</span></span>
+                <span><strong id="gym-kpi-dur">${Math.round(totalDur)}</strong> <span class="text-muted text-xs">min</span></span>
+                <span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs font-bold">
+                  🔥 <span id="gym-kpi-burn">${totalBurn}</span> kcal burn
+                </span>
               </div>
-              <button id="btn-burn-all-ai" type="button" class="px-3.5 py-2 rounded-xl bg-amberc/15 text-amberc text-xs font-semibold hover:bg-amberc/25 transition">Auto-Calc Burn [AI]</button>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-              <div class="bg-subtle border border-line rounded-xl p-3"><div class="text-[11px] text-muted">Total Sets</div><div class="font-mono font-bold text-lg text-ink">${sum.sets}</div></div>
-              <div class="bg-subtle border border-line rounded-xl p-3"><div class="text-[11px] text-muted">Total Volume</div><div class="font-mono font-bold text-lg text-ink">${sum.volume.toLocaleString()} <span class="text-xs font-normal text-muted">kg</span></div></div>
-              <div class="bg-subtle border border-line rounded-xl p-3"><div class="text-[11px] text-muted">Duration</div><div class="font-mono font-bold text-lg text-ink">${sum.duration} <span class="text-xs font-normal text-muted">min</span></div></div>
-              <div class="bg-subtle border border-line rounded-xl p-3"><div class="text-[11px] text-amberc">Workout Burn</div><div class="font-mono font-bold text-lg text-amberc">${sum.burn} <span class="text-xs font-normal">kcal</span></div></div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-gym-status="completed" class="px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${statusBtnCls('completed')}">Completed</button>
+              <button type="button" data-gym-status="rest" class="px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${statusBtnCls('rest')}">Rest Day</button>
+              <button type="button" data-gym-status="skipped" class="px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${statusBtnCls('skipped')}">Skipped</button>
+              <button type="button" data-gym-status="unlogged" class="px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs text-muted hover:text-rose-500 transition">Reset</button>
             </div>
-            ${Object.keys(sessionMuscles).length ? `<div class="flex flex-wrap gap-2 pt-2 border-t border-line">${Object.entries(sessionMuscles).map(([m, v]) => `<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-subtle border border-line text-xs"><span class="w-2 h-2 rounded-full" style="background:${MUSCLE_COLORS[m] || '#64748B'}"></span><strong class="text-ink">${m}</strong><span class="font-mono text-muted">${v.sets}s · ${v.vol}kg · ${v.dur}m · ${v.burn}kcal</span></div>`).join('')}</div>` : ''}
           </div>
 
-          <div class="soft-card p-5 space-y-3">
+          <!-- Saved Templates (Appends to Bottom — Never Deletes Manual Exercises) -->
+          <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="font-display font-bold text-sm text-ink">Quick Templates & Excel Sync</h3>
-              <div class="flex flex-wrap gap-2 text-xs">
-                <button id="btn-dl-sample-xlsx" class="px-3 py-1.5 rounded-xl bg-subtle border border-line text-ink font-medium hover:border-mint transition">Sample .xlsx</button>
-                <label class="px-3 py-1.5 rounded-xl bg-skyc/15 text-skyc font-semibold cursor-pointer hover:bg-skyc/25 transition">Import Excel (.xlsx/.csv)<input id="inp-import-xlsx" type="file" accept=".xlsx,.xls,.csv" class="hidden" /></label>
-                <button id="btn-save-tpl" class="px-3 py-1.5 rounded-xl bg-subtle border border-line text-ink font-medium hover:border-brand transition">Save Today as Template</button>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-muted">Saved Templates (Appends Below Existing Exercises)</span>
+              <div class="flex flex-wrap gap-2">
+                <button id="btn-save-template" type="button" class="text-xs font-semibold text-brand hover:underline">+ Save Current as Template</button>
+                <button id="btn-ai-all-burn" type="button" class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 hover:bg-sky-500 hover:text-white text-xs font-semibold transition">✨ Auto-Calc All Burn [AI]</button>
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
-              ${state.templates.map((t) => `<div class="inline-flex items-center rounded-xl bg-subtle border border-line overflow-hidden text-xs"><button data-load-tpl="${t.id}" class="px-3 py-1.5 font-semibold text-ink hover:text-brand transition">Load ${esc(t.name)} (${t.exercises.length})</button><button data-del-tpl="${t.id}" title="Delete Template" class="px-2 py-1.5 text-muted hover:text-brand border-l border-line">×</button></div>`).join('')}
+              ${(state.templates || []).map((t) => `
+                <button type="button" data-load-tpl="${esc(t.id)}" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
+                  + ${esc(t.name)} <span class="opacity-70">(${t.exercises?.length || 0})</span>
+                </button>
+              `).join('')}
             </div>
           </div>
 
-          <div class="space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-2">
-                <h3 class="font-display font-bold text-sm text-ink">Exercises (${log.gym.exercises.length})</h3>
-                ${log.gym.exercises.length ? `<button id="btn-toggle-all-ex" class="px-2.5 py-1 rounded-lg bg-subtle border border-line text-[11px] font-medium text-muted hover:text-ink transition">${allCollapsed ? 'Expand All' : 'Minimize All'}</button>` : ''}
-              </div>
-              <div class="flex items-center gap-2 flex-1 sm:flex-initial sm:min-w-[320px]">
-                <input id="inp-new-ex" type="text" placeholder="Add exercise (auto-detects muscle & category)" class="field-input flex-1 px-3.5 py-2 text-sm" />
-                <button id="btn-add-ex" type="button" class="px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold hover:opacity-90 transition shrink-0">+ Add</button>
-              </div>
+          ${Object.keys(muscleMap).length ? `
+            <div class="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2">
+              ${Object.entries(muscleMap).map(([mg, st]) => `
+                <div class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-[11px] flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full" style="background:${COLORS[mg] || '#F43F5E'}"></span>
+                  <strong>${esc(mg)}</strong>
+                  <span class="text-muted">${st.sets}s · ${Math.round(st.volume)}kg · ${Math.round(st.burn)} kcal</span>
+                </div>
+              `).join('')}
             </div>
+          ` : ''}
+        </div>
 
-            ${log.gym.exercises.length ? log.gym.exercises.map((ex, exIdx) => {
-              const pr = App.evalExercisePR(ex, priorMap), collapsed = state.collapsedExIds.has(ex.id);
-              const exVol = Math.round(ex.sets.reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0));
-              return `
-                <div class="soft-card overflow-hidden ${pr.isPR ? 'ring-1 ring-brand/40' : ''}">
-                  <div class="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                      <button data-toggle-ex="${ex.id}" title="${collapsed ? 'Expand' : 'Minimize'}" class="p-1.5 rounded-lg bg-subtle border border-line text-muted hover:text-ink transition shrink-0"><svg class="w-4 h-4 transition-transform ${collapsed ? '-rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg></button>
-                      <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2"><span class="font-display font-bold text-sm text-ink">${esc(ex.name)}</span>${pr.isPR ? `<span class="px-2 py-0.5 rounded-md bg-brand/15 text-brand font-mono text-[10px] font-bold">[NEW PR] ${esc(pr.label)}</span>` : ''}</div>
-                        ${collapsed ? `<div class="text-[11px] font-mono text-muted mt-0.5">${ex.muscleGroup} · ${ex.sets.length} sets · ${exVol} kg · ${ex.duration}m · ${ex.caloriesBurned} kcal</div>` : `
-                          <div class="flex flex-wrap items-center gap-2 mt-1.5">
-                            <select data-ex-muscle="${exIdx}" class="field-input px-2 py-0.5 text-[11px] font-semibold" style="color:${MUSCLE_COLORS[ex.muscleGroup] || 'inherit'}">${MUSCLE_GROUPS.map((m) => `<option ${m === ex.muscleGroup ? 'selected' : ''}>${m}</option>`).join('')}</select>
-                            <select data-ex-cat="${exIdx}" class="field-input px-2 py-0.5 text-[11px] text-muted">${EXERCISE_CATEGORIES.map((c) => `<option ${c === ex.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
-                            ${pr.prev?.lastSummary ? `<span class="text-[11px] font-mono text-faint">Prev (${pr.prev.lastDate.slice(5)}): ${esc(pr.prev.lastSummary)}</span>` : ''}
-                          </div>`}
-                      </div>
+        <!-- Add New Exercise (Inserts at TOP) -->
+        <div class="soft-card p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-display font-bold text-sm">Add Exercise <span class="text-[11px] font-normal text-muted">(appears at top)</span></h3>
+            <div class="flex gap-2">
+              <button id="btn-expand-all" type="button" class="text-[11px] font-semibold text-muted hover:text-brand">Expand All</button>
+              <span class="text-muted text-[11px]">·</span>
+              <button id="btn-collapse-all" type="button" class="text-[11px] font-semibold text-muted hover:text-brand">Collapse All</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+            <div class="col-span-2 sm:col-span-5">
+              <input id="new-ex-name" type="text" placeholder="Exercise name (e.g., Incline Chest Press, Warmup, Squat)" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            </div>
+            <div class="sm:col-span-2">
+              <input id="new-ex-sets" type="number" min="1" max="15" value="3" placeholder="Sets" title="Sets" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            </div>
+            <div class="sm:col-span-2">
+              <input id="new-ex-reps" type="number" min="1" value="10" placeholder="Reps" title="Reps" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            </div>
+            <div class="sm:col-span-1">
+              <input id="new-ex-wt" type="number" min="0" step="0.5" value="0" placeholder="kg" title="Weight (kg)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            </div>
+            <div class="sm:col-span-2">
+              <button id="btn-add-exercise" type="button" class="w-full h-full px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">+ Add</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-3 text-[11px] text-muted">
+            <span>Tip: Fields are <strong>Name</strong> · <strong>Sets</strong> · <strong>Reps</strong> · <strong>Weight (kg)</strong>. Calorie burn automatically scales with exercise type, sets, reps, weight & duration.</span>
+          </div>
+        </div>
+
+        <!-- Logged Exercises List -->
+        <div class="space-y-3" id="gym-exercise-list">
+          ${day.gym.exercises.length ? day.gym.exercises.map((ex, idx) => {
+            const expanded = Boolean(state._expandedExIds[ex.id]);
+            const sets = ex.sets || [];
+            const exVol = sets.reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+            const maxW = Math.max(0, ...sets.map((s) => Number(s.weight) || 0));
+            const hist = getExerciseHistory(ex.name, dk);
+            const isPR = maxW > 0 && hist.bestWeight > 0 && maxW > hist.bestWeight;
+            const lastHint = hist.lastSession?.sets?.length
+              ? `Last (${hist.lastSession.date.slice(5)}): ${hist.lastSession.sets.length}×${hist.lastSession.sets[0].reps} @ ${hist.lastSession.sets[0].weight}kg`
+              : '';
+
+            return `
+              <div class="soft-card overflow-hidden" data-ex-card="${esc(ex.id)}">
+                <!-- Collapsible Header -->
+                <div class="p-4 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none" data-toggle-ex="${esc(ex.id)}">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-xs font-bold text-muted">#${idx + 1}</span>
+                      <span class="font-display font-bold text-sm truncate">${esc(ex.name)}</span>
+                      <span class="text-[10px] font-bold px-2 py-0.5 rounded-md text-white" style="background:${COLORS[ex.muscleGroup] || '#64748B'}">${esc(ex.muscleGroup || 'Full Body')}</span>
+                      <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-muted">${esc(ex.category || 'Isolation')}</span>
+                      ${isPR ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">[NEW PR]</span>` : ''}
                     </div>
-                    <div class="flex flex-wrap items-center gap-2 text-xs">
-                      <label class="inline-flex items-center gap-1 bg-subtle border border-line rounded-lg px-2 py-1 font-mono text-[11px]"><span class="text-muted">Min</span><input data-ex-dur="${exIdx}" type="number" min="1" max="180" value="${ex.duration}" class="w-10 bg-transparent text-ink font-semibold text-right outline-none" /></label>
-                      <label class="inline-flex items-center gap-1 bg-amberc/10 border border-amberc/25 rounded-lg px-2 py-1 font-mono text-[11px] text-amberc"><span>Burn</span><input data-ex-burn="${exIdx}" type="number" min="0" value="${ex.caloriesBurned}" class="w-12 bg-transparent font-bold text-right outline-none" /><span>kcal</span></label>
-                      <button data-ex-calc="${exIdx}" class="px-2.5 py-1.5 rounded-lg bg-amberc/15 text-amberc font-semibold text-[11px] hover:bg-amberc/25 transition">Calc [AI]</button>
-                      <button data-del-ex="${exIdx}" class="px-2.5 py-1.5 rounded-lg bg-subtle border border-line text-muted hover:text-brand text-[11px] transition">Remove</button>
+                    <div class="text-xs text-muted mt-1 flex flex-wrap items-center gap-3">
+                      <span>${sets.length} sets · <span data-ex-vol="${esc(ex.id)}">${Math.round(exVol)}</span> kg vol</span>
+                      <span>⏱ <span data-ex-dur-label="${esc(ex.id)}">${Math.round(App.toNum(ex.duration, 0))}</span> min</span>
+                      <span class="text-amber-600 dark:text-amber-400 font-semibold">🔥 <span data-ex-burn-label="${esc(ex.id)}">${Math.round(App.toNum(ex.caloriesBurned, 0))}</span> kcal <span class="text-[10px] opacity-75">(${esc(ex.burnSource || 'MET')})</span></span>
+                      ${lastHint ? `<span class="text-[11px] text-sky-600 dark:text-sky-400">${esc(lastHint)}</span>` : ''}
                     </div>
                   </div>
-                  ${collapsed ? '' : `
-                    <div class="px-4 pb-4 pt-2 border-t border-line space-y-2">
-                      <div class="grid grid-cols-12 gap-2 text-[10px] font-semibold text-muted uppercase px-2"><div class="col-span-2">Set</div><div class="col-span-4">Weight (kg)</div><div class="col-span-4">Reps</div><div class="col-span-2 text-right">Done</div></div>
-                      ${ex.sets.map((set, sIdx) => `
-                        <div class="grid grid-cols-12 gap-2 items-center bg-subtle border ${pr.prSetIdxs.has(sIdx) ? 'border-brand/40' : 'border-line'} rounded-xl px-2.5 py-1.5">
-                          <div class="col-span-2 font-mono text-xs font-semibold text-ink">#${sIdx + 1} ${pr.prSetIdxs.has(sIdx) ? '<span class="text-[10px] text-brand">PR</span>' : ''}</div>
-                          <div class="col-span-4"><input data-set-w="${exIdx}:${sIdx}" type="number" step="0.5" min="0" value="${set.weight}" class="field-input w-full px-2.5 py-1 font-mono text-xs" /></div>
-                          <div class="col-span-4"><input data-set-r="${exIdx}:${sIdx}" type="number" min="0" value="${set.reps}" class="field-input w-full px-2.5 py-1 font-mono text-xs" /></div>
-                          <div class="col-span-2 flex items-center justify-end gap-1.5">
-                            <button data-set-done="${exIdx}:${sIdx}" class="w-7 h-7 rounded-lg border flex items-center justify-center text-xs transition ${set.done ? 'bg-mint border-mint text-white' : 'bg-card border-line text-muted'}">✓</button>
-                            <button data-set-del="${exIdx}:${sIdx}" class="text-muted hover:text-brand text-sm px-1">×</button>
+                  <div class="flex items-center gap-2">
+                    <button type="button" data-ai-ex-burn="${esc(ex.id)}" class="px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500 hover:text-white text-[11px] font-semibold transition">Calc [AI]</button>
+                    <button type="button" data-del-ex="${esc(ex.id)}" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-500/10">×</button>
+                    <span class="text-xs text-muted font-bold px-1">${expanded ? '▲' : '▼'}</span>
+                  </div>
+                </div>
+
+                <!-- Expanded Body -->
+                ${expanded ? `
+                  <div class="px-4 pb-4 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Muscle Group</label>
+                        <select data-ex-muscle="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                          ${MUSCLES.map((m) => `<option value="${esc(m)}" ${ex.muscleGroup === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Category</label>
+                        <select data-ex-cat="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                          ${CATS.map((c) => `<option value="${esc(c)}" ${ex.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Duration (min)</label>
+                        <input type="number" min="1" max="180" value="${Math.round(App.toNum(ex.duration, 9))}" data-ex-dur="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+                      </div>
+                      <div>
+                        <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Burn (kcal)</label>
+                        <input type="number" min="0" value="${Math.round(App.toNum(ex.caloriesBurned, 0))}" data-ex-burn="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+                      </div>
+                    </div>
+
+                    <!-- Sets Table -->
+                    <div class="space-y-1.5">
+                      <div class="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-muted px-1">
+                        <div class="col-span-2">Set</div>
+                        <div class="col-span-4">Weight (kg)</div>
+                        <div class="col-span-3">Reps</div>
+                        <div class="col-span-2 text-center">Done</div>
+                        <div class="col-span-1"></div>
+                      </div>
+                      ${sets.map((s, si) => `
+                        <div class="grid grid-cols-12 gap-2 items-center">
+                          <div class="col-span-2 text-xs font-bold text-muted pl-1">#${si + 1}</div>
+                          <div class="col-span-4">
+                            <input type="number" min="0" step="0.5" inputmode="decimal" value="${s.weight}" data-set-wt="${esc(ex.id)}:${si}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
                           </div>
-                        </div>`).join('')}
-                      <button data-add-set="${exIdx}" class="w-full py-2 rounded-xl border border-dashed border-line text-xs font-semibold text-muted hover:text-ink hover:border-brand transition">+ Add Set</button>
-                    </div>`}
-                </div>`;
-            }).join('') : '<div class="soft-card p-8 text-center text-xs text-muted">No exercises logged for this day yet. Add an exercise manually above or load a template.</div>'}
-          </div>
+                          <div class="col-span-3">
+                            <input type="number" min="0" inputmode="numeric" value="${s.reps}" data-set-rep="${esc(ex.id)}:${si}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+                          </div>
+                          <div class="col-span-2 text-center">
+                            <input type="checkbox" ${s.done ? 'checked' : ''} data-set-done="${esc(ex.id)}:${si}" class="w-4 h-4 accent-rose-500 cursor-pointer" />
+                          </div>
+                          <div class="col-span-1 text-right">
+                            <button type="button" data-del-set="${esc(ex.id)}:${si}" class="text-xs text-muted hover:text-rose-500 font-bold">×</button>
+                          </div>
+                        </div>
+                      `).join('')}
+                    </div>
 
-          <div class="soft-card p-5 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div><h3 class="font-display font-bold text-sm text-ink">Last 7 Days Activity Log</h3><p class="text-xs text-muted">Filter by muscle group and export weekly training snapshots</p></div>
-              <div class="flex gap-2 text-xs">
-                <button id="btn-exp-7d-xlsx" class="px-3 py-1.5 rounded-xl bg-mint/15 text-mint font-semibold hover:bg-mint/25 transition">Export 7D (.xlsx)</button>
-                <button id="btn-exp-7d-csv" class="px-3 py-1.5 rounded-xl bg-subtle border border-line text-ink font-medium hover:border-mint transition">Export 7D (.csv)</button>
+                    <div class="flex items-center justify-between pt-1">
+                      <button type="button" data-add-set="${esc(ex.id)}" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">+ Add Set</button>
+                      <button type="button" data-recalc-met="${esc(ex.id)}" class="text-[11px] text-muted hover:text-brand underline">Reset to Auto-Formula Burn</button>
+                    </div>
+                  </div>
+                ` : ''}
               </div>
+            `;
+          }).join('') : `
+            <div class="soft-card p-8 text-center text-xs text-muted">
+              No exercises logged for ${esc(dk)}. Add an exercise above or click a saved template to load one.
             </div>
-            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 text-xs">${['ALL', ...MUSCLE_GROUPS].map((f) => `<button data-h-filter="${f}" class="px-2.5 py-1 rounded-lg border shrink-0 font-medium ${state.historyFilter === f ? 'bg-brand text-white border-brand' : 'bg-subtle border-line text-muted hover:text-ink'}">${f}</button>`).join('')}</div>
-            <div class="space-y-2.5">
-              ${last7.length ? last7.map((item) => `<div class="bg-subtle border border-line rounded-xl p-3.5 space-y-2"><div class="flex flex-wrap items-center justify-between gap-2 text-xs"><div class="flex items-center gap-2"><span class="font-mono font-bold text-ink">${item.dateKey}</span><span class="px-2 py-0.5 rounded-md font-semibold uppercase text-[10px] ${item.status === 'completed' ? 'bg-mint/15 text-mint' : item.status === 'rest' ? 'bg-skyc/15 text-skyc' : 'bg-brand/15 text-brand'}">${item.status}</span></div><span class="font-mono text-muted">${item.summary.sets} sets · ${item.summary.volume.toLocaleString()} kg · ${item.summary.duration}m · ${item.summary.burn} kcal</span></div>${item.exercises.length ? `<div class="space-y-1">${item.exercises.map((ex) => `<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted pl-2 border-l-2" style="border-color:${MUSCLE_COLORS[ex.muscleGroup] || '#94A3B8'}"><span><strong class="text-ink">${esc(ex.name)}</strong> <span class="text-[11px]">(${ex.muscleGroup})</span></span><span class="font-mono text-[11px]">${ex.sets.map((s) => `${s.weight}×${s.reps}`).join(', ')} · ${ex.duration}m · ${ex.caloriesBurned}kcal</span></div>`).join('')}</div>` : ''}</div>`).join('') : '<p class="text-xs text-muted text-center py-4">No matching workouts in the last 7 days.</p>'}
+          `}
+        </div>
+
+        <!-- Last 7 Days Activity Log & Excel Tools -->
+        <div class="soft-card p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-display font-bold text-sm">Last 7 Days Activity Log</h3>
+              <p class="text-xs text-muted">Filter recent sessions by muscle group or export/import Excel sheets.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-export-7d" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">Export 7D (.xlsx)</button>
+              <button id="btn-sample-xlsx" type="button" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Sample .xlsx</button>
+              <label for="gym-excel-import" class="cursor-pointer px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Import .xlsx</label>
+              <input id="gym-excel-import" type="file" accept=".xlsx,.xls,.csv" class="sr-only" />
             </div>
           </div>
-        `;
 
-        const saveGym = async () => { log.gym.duration = log.gym.exercises.reduce((a, e) => a + (Number(e.duration) || 0), 0); await persistDoc('dailyLogs', dk, log); renderView(); };
-        document.querySelectorAll('[data-gym-status]').forEach((b) => b.addEventListener('click', () => { log.gym.status = b.dataset.gymStatus; saveGym(); }));
-        document.getElementById('btn-toggle-all-ex')?.addEventListener('click', () => { if (allCollapsed) log.gym.exercises.forEach((e) => state.collapsedExIds.delete(e.id)); else log.gym.exercises.forEach((e) => state.collapsedExIds.add(e.id)); renderView(); });
-        document.querySelectorAll('[data-toggle-ex]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.toggleEx; if (state.collapsedExIds.has(id)) state.collapsedExIds.delete(id); else state.collapsedExIds.add(id); renderView(); }));
+          <div class="flex flex-wrap gap-1.5">
+            ${['All', ...MUSCLES].map((m) => `
+              <button type="button" data-filter-muscle="${esc(m)}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${state._logMuscleFilter === m ? 'bg-brand text-white' : 'bg-slate-100 dark:bg-slate-800 text-muted hover:text-slate-900 dark:hover:text-white'}">${esc(m)}</button>
+            `).join('')}
+          </div>
 
-        const addManualEx = async () => {
-          const inp = document.getElementById('inp-new-ex'), name = inp.value.trim(); if (!name) return;
-          const localCls = App.classifyExerciseLocal(name);
-          const ex = App.ensureExerciseDefaults({ id: uid('ex'), name, muscleGroup: localCls.muscleGroup, category: localCls.category, duration: 9, sets: [{ weight: 20, reps: 10, done: false }, { weight: 20, reps: 10, done: false }, { weight: 20, reps: 10, done: false }] });
-          Object.assign(ex, App.calcExerciseBurnMET(ex)); log.gym.exercises.push(ex);
-          if (log.gym.status === 'unlogged') log.gym.status = 'completed';
-          inp.value = ''; await saveGym();
-          if (!localCls.matched) { const aiCls = await App.classifyExerciseAI(name); if (aiCls) { ex.muscleGroup = aiCls.muscleGroup; ex.category = aiCls.category; Object.assign(ex, App.calcExerciseBurnMET(ex)); await saveGym(); } }
-        };
-        document.getElementById('btn-add-ex')?.addEventListener('click', addManualEx);
-        document.getElementById('inp-new-ex')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') addManualEx(); });
+          ${filtered7Rows.length ? `
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="text-[10px] uppercase text-muted border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th class="py-2 pr-3">Date</th>
+                    <th class="py-2 pr-3">Exercise</th>
+                    <th class="py-2 pr-3">Muscle</th>
+                    <th class="py-2 pr-3">Sets × Reps</th>
+                    <th class="py-2 pr-3">Max kg</th>
+                    <th class="py-2 pr-3">Vol (kg)</th>
+                    <th class="py-2 pr-3">Min</th>
+                    <th class="py-2">Burn</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                  ${filtered7Rows.map((r) => `
+                    <tr>
+                      <td class="py-2 pr-3 text-muted whitespace-nowrap">${esc(r.date.slice(5))}</td>
+                      <td class="py-2 pr-3 font-semibold">${esc(r.name)}</td>
+                      <td class="py-2 pr-3">${esc(r.muscleGroup)}</td>
+                      <td class="py-2 pr-3">${r.setsCount} × ${r.repsAvg}</td>
+                      <td class="py-2 pr-3">${r.maxWeight}</td>
+                      <td class="py-2 pr-3">${r.volume}</td>
+                      <td class="py-2 pr-3">${r.duration}m</td>
+                      <td class="py-2 font-semibold text-amber-600 dark:text-amber-400">${r.burn} kcal</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `<p class="text-xs text-muted py-3 text-center">No matching exercises logged in the past 7 days.</p>`}
+        </div>
+      </div>
+    `;
 
-        document.querySelectorAll('[data-ex-muscle]').forEach((el) => el.addEventListener('change', (e) => { log.gym.exercises[Number(el.dataset.exMuscle)].muscleGroup = e.target.value; saveGym(); }));
-        document.querySelectorAll('[data-ex-cat]').forEach((el) => el.addEventListener('change', (e) => { const ex = log.gym.exercises[Number(el.dataset.exCat)]; ex.category = e.target.value; Object.assign(ex, App.calcExerciseBurnMET(ex)); saveGym(); }));
-        document.querySelectorAll('[data-ex-dur]').forEach((el) => el.addEventListener('change', (e) => { const ex = log.gym.exercises[Number(el.dataset.exDur)]; ex.duration = Math.max(1, Number(e.target.value) || 1); Object.assign(ex, App.calcExerciseBurnMET(ex)); saveGym(); }));
-        document.querySelectorAll('[data-ex-burn]').forEach((el) => el.addEventListener('change', (e) => { const ex = log.gym.exercises[Number(el.dataset.exBurn)]; ex.caloriesBurned = Math.max(0, Number(e.target.value) || 0); ex.burnSource = 'Manual'; saveGym(); }));
-        document.querySelectorAll('[data-del-ex]').forEach((el) => el.addEventListener('click', () => { log.gym.exercises.splice(Number(el.dataset.delEx), 1); saveGym(); }));
-        document.querySelectorAll('[data-add-set]').forEach((el) => el.addEventListener('click', () => { const ex = log.gym.exercises[Number(el.dataset.addSet)]; const last = ex.sets[ex.sets.length - 1] || { weight: 20, reps: 10 }; ex.sets.push({ weight: last.weight, reps: last.reps, done: false }); Object.assign(ex, App.calcExerciseBurnMET(ex)); saveGym(); }));
-        document.querySelectorAll('[data-set-w]').forEach((el) => el.addEventListener('change', (e) => { const [i, j] = el.dataset.setW.split(':').map(Number); log.gym.exercises[i].sets[j].weight = Math.max(0, Number(e.target.value) || 0); Object.assign(log.gym.exercises[i], App.calcExerciseBurnMET(log.gym.exercises[i])); saveGym(); }));
-        document.querySelectorAll('[data-set-r]').forEach((el) => el.addEventListener('change', (e) => { const [i, j] = el.dataset.setR.split(':').map(Number); log.gym.exercises[i].sets[j].reps = Math.max(0, Number(e.target.value) || 0); Object.assign(log.gym.exercises[i], App.calcExerciseBurnMET(log.gym.exercises[i])); saveGym(); }));
-        document.querySelectorAll('[data-set-done]').forEach((el) => el.addEventListener('click', () => { const [i, j] = el.dataset.setDone.split(':').map(Number); log.gym.exercises[i].sets[j].done = !log.gym.exercises[i].sets[j].done; saveGym(); }));
-        document.querySelectorAll('[data-set-del]').forEach((el) => el.addEventListener('click', () => { const [i, j] = el.dataset.setDel.split(':').map(Number); log.gym.exercises[i].sets.splice(j, 1); saveGym(); }));
+    // --- Helper to refresh live KPI numbers in-place without losing mobile input focus ---
+    const updateLiveTotalsDOM = (changedEx) => {
+      let sCnt = 0, vSum = 0, dSum = 0, bSum = 0;
+      day.gym.exercises.forEach((ex) => {
+        sCnt += (ex.sets || []).length;
+        vSum += (ex.sets || []).reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+        dSum += Math.max(0, App.toNum(ex.duration, 0));
+        bSum += Math.max(0, Math.round(App.toNum(ex.caloriesBurned, 0)));
+      });
+      const elSets = document.getElementById('gym-kpi-sets');
+      const elVol = document.getElementById('gym-kpi-vol');
+      const elDur = document.getElementById('gym-kpi-dur');
+      const elBurn = document.getElementById('gym-kpi-burn');
+      if (elSets) elSets.textContent = sCnt;
+      if (elVol) elVol.textContent = Math.round(vSum).toLocaleString();
+      if (elDur) elDur.textContent = Math.round(dSum);
+      if (elBurn) elBurn.textContent = bSum;
 
-        document.querySelectorAll('[data-ex-calc]').forEach((b) => b.addEventListener('click', async () => { const ex = log.gym.exercises[Number(b.dataset.exCalc)]; b.textContent = '...'; const src = await App.calcExercisesBurnAI([ex]); showToast(`Burn calibrated (${src}): ${ex.caloriesBurned} kcal`, 'ok'); await saveGym(); }));
-        document.getElementById('btn-burn-all-ai')?.addEventListener('click', async (e) => { if (!log.gym.exercises.length) return showToast('Add exercises first', 'err'); e.currentTarget.textContent = 'Calculating...'; const src = await App.calcExercisesBurnAI(log.gym.exercises); showToast(`Session burn calibrated via ${src} (${App.getLatestWeight()} kg)`, 'ok'); await saveGym(); });
+      if (changedEx) {
+        const exVol = (changedEx.sets || []).reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+        const vLbl = main.querySelector(`[data-ex-vol="${CSS.escape(changedEx.id)}"]`);
+        const dLbl = main.querySelector(`[data-ex-dur-label="${CSS.escape(changedEx.id)}"]`);
+        const bLbl = main.querySelector(`[data-ex-burn-label="${CSS.escape(changedEx.id)}"]`);
+        const bInp = main.querySelector(`[data-ex-burn="${CSS.escape(changedEx.id)}"]`);
+        if (vLbl) vLbl.textContent = Math.round(exVol);
+        if (dLbl) dLbl.textContent = Math.round(App.toNum(changedEx.duration, 0));
+        if (bLbl) bLbl.textContent = Math.round(App.toNum(changedEx.caloriesBurned, 0));
+        if (bInp && document.activeElement !== bInp) bInp.value = Math.round(App.toNum(changedEx.caloriesBurned, 0));
+      }
+    };
 
-        document.querySelectorAll('[data-load-tpl]').forEach((b) => b.addEventListener('click', () => {
-          const tpl = state.templates.find((t) => t.id === b.dataset.loadTpl); if (!tpl) return;
-          log.gym.status = 'completed';
-          log.gym.exercises = tpl.exercises.map((te) => App.ensureExerciseDefaults({ id: uid('ex'), name: te.name, muscleGroup: te.muscleGroup, category: te.category, duration: te.duration || Math.max(4, (te.sets || 3) * 3), sets: Array.from({ length: Number(te.sets) || 3 }, () => ({ weight: Number(te.weight) || 0, reps: Number(te.reps) || 10, done: false })) }));
-          showToast(`Loaded ${tpl.name} template`, 'ok'); saveGym();
-        }));
-        document.querySelectorAll('[data-del-tpl]').forEach((b) => b.addEventListener('click', async () => { state.templates = state.templates.filter((t) => t.id !== b.dataset.delTpl); await removeDoc('templates', b.dataset.delTpl); renderView(); }));
-        document.getElementById('btn-save-tpl')?.addEventListener('click', () => {
-          if (!log.gym.exercises.length) return showToast('Log exercises first to save a template', 'err');
-          openModal('Save Workout Template', `<div class="space-y-3"><input id="tpl-name-inp" type="text" placeholder="Template name (e.g., Upper Power)" class="field-input w-full px-3.5 py-2.5 text-sm" /><button id="btn-confirm-tpl" class="w-full py-2.5 rounded-xl bg-brand text-white text-xs font-semibold">Save Template</button></div>`, () => {
-            document.getElementById('btn-confirm-tpl')?.addEventListener('click', async () => {
-              const name = document.getElementById('tpl-name-inp').value.trim(); if (!name) return;
-              const tpl = { id: uid('tpl'), name, exercises: log.gym.exercises.map((e) => ({ name: e.name, sets: e.sets.length, reps: e.sets[0]?.reps || 10, weight: e.sets[0]?.weight || 0, duration: e.duration, muscleGroup: e.muscleGroup, category: e.category })) };
-              state.templates.push(tpl); await persistDoc('templates', tpl.id, tpl); closeModal(); showToast(`Saved template "${name}"`, 'ok'); renderView();
-            });
+    // --- Attendance Status Buttons ---
+    main.querySelectorAll('[data-gym-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        day.gym.status = btn.dataset.gymStatus;
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    // --- Load Saved Template: APPENDS to Bottom (Never Deletes Manual Exercises!) ---
+    main.querySelectorAll('[data-load-tpl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = (state.templates || []).find((t) => t.id === btn.dataset.loadTpl);
+        if (!tpl || !tpl.exercises?.length) return;
+        const appended = tpl.exercises.map((e) => {
+          const ex = App.ensureExerciseDefaults({
+            id: App.uid('ex'),
+            name: e.name,
+            muscleGroup: e.muscleGroup || '',
+            category: e.category || '',
+            duration: e.duration || Math.max(4, (e.sets || 3) * 3),
+            sets: Array.from({ length: Math.max(1, Math.round(e.sets || 3)) }, () => ({
+              weight: Number(e.weight) || 0,
+              reps: Number(e.reps) || 10,
+              done: false,
+            })),
           });
+          Object.assign(ex, App.calcExerciseBurnMET(ex));
+          return ex;
         });
+        // Append template exercises to the bottom, preserving all existing/manual exercises
+        day.gym.exercises.push(...appended);
+        if (day.gym.status === 'unlogged') day.gym.status = 'completed';
+        syncSessionDuration(day);
+        persistDay(dk, day);
+        showToast(`Appended ${appended.length} exercises from "${tpl.name}" to bottom`, 'ok');
+        App.renderView();
+      });
+    });
 
-        document.getElementById('btn-dl-sample-xlsx')?.addEventListener('click', App.downloadSampleExcel);
-        document.getElementById('inp-import-xlsx')?.addEventListener('change', App.importExcelTemplates);
-        document.querySelectorAll('[data-h-filter]').forEach((b) => b.addEventListener('click', () => { state.historyFilter = b.dataset.hFilter; renderView(); }));
-        document.getElementById('btn-exp-7d-xlsx')?.addEventListener('click', () => App.exportLast7Days('xlsx'));
-        document.getElementById('btn-exp-7d-csv')?.addEventListener('click', () => App.exportLast7Days('csv'));
+    // --- Save Current Session as Template ---
+    document.getElementById('btn-save-template')?.addEventListener('click', () => {
+      if (!day.gym.exercises.length) return showToast('Add at least 1 exercise first', 'err');
+      const tplName = prompt('Template name (e.g., Push Day, Pull Day):');
+      if (!tplName || !tplName.trim()) return;
+      const tpl = {
+        id: App.uid('tpl'),
+        name: tplName.trim(),
+        exercises: day.gym.exercises.map((ex) => ({
+          name: ex.name,
+          sets: ex.sets?.length || 3,
+          reps: ex.sets?.[0]?.reps || 10,
+          weight: ex.sets?.[0]?.weight || 0,
+          duration: ex.duration || 9,
+          muscleGroup: ex.muscleGroup || '',
+          category: ex.category || '',
+        })),
       };
-    }
+      state.templates.push(tpl);
+      App.saveLocal();
+      if (typeof App.persistDoc === 'function') App.persistDoc('templates', tpl.id, tpl);
+      showToast(`Saved template "${tpl.name}"`, 'ok');
+      App.renderView();
+    });
+
+    // --- Add Manual Exercise: Inserts at TOP (unshift) & Auto-Expands ---
+    const addManualExercise = () => {
+      const name = document.getElementById('new-ex-name')?.value.trim();
+      if (!name) return showToast('Enter an exercise name', 'err');
+      const setsCount = Math.max(1, Math.min(15, Math.round(App.toNum(document.getElementById('new-ex-sets')?.value, 3))));
+      const repsVal = Math.max(1, Math.round(App.toNum(document.getElementById('new-ex-reps')?.value, 10)));
+      const wtVal = Math.max(0, App.toNum(document.getElementById('new-ex-wt')?.value, 0));
+
+      const ex = App.ensureExerciseDefaults({
+        id: App.uid('ex'),
+        name,
+        duration: Math.max(4, setsCount * 3),
+        sets: Array.from({ length: setsCount }, () => ({ weight: wtVal, reps: repsVal, done: false })),
+      });
+      Object.assign(ex, App.calcExerciseBurnMET(ex));
+
+      // Place newly added exercise on TOP
+      day.gym.exercises.unshift(ex);
+      state._expandedExIds[ex.id] = true;
+      if (day.gym.status === 'unlogged') day.gym.status = 'completed';
+      syncSessionDuration(day);
+      persistDay(dk, day);
+      showToast(`Added "${ex.name}" to top (~${ex.caloriesBurned} kcal)`, 'ok');
+      App.renderView();
+    };
+
+    document.getElementById('btn-add-exercise')?.addEventListener('click', addManualExercise);
+    document.getElementById('new-ex-name')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addManualExercise(); }
+    });
+
+    // --- Expand / Collapse Controls ---
+    document.getElementById('btn-expand-all')?.addEventListener('click', () => {
+      day.gym.exercises.forEach((ex) => { state._expandedExIds[ex.id] = true; });
+      App.renderView();
+    });
+    document.getElementById('btn-collapse-all')?.addEventListener('click', () => {
+      state._expandedExIds = {};
+      App.renderView();
+    });
+
+    main.querySelectorAll('[data-toggle-ex]').forEach((hdr) => {
+      hdr.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        const id = hdr.dataset.toggleEx;
+        state._expandedExIds[id] = !state._expandedExIds[id];
+        App.renderView();
+      });
+    });
+
+    // --- Delete Exercise ---
+    main.querySelectorAll('[data-del-ex]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.delEx;
+        day.gym.exercises = day.gym.exercises.filter((ex) => ex.id !== id);
+        delete state._expandedExIds[id];
+        syncSessionDuration(day);
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    // --- Inline Exercise Field Edits with Live Accurate Burn Recalculation ---
+    main.querySelectorAll('[data-ex-muscle]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const ex = day.gym.exercises.find((x) => x.id === sel.dataset.exMuscle);
+        if (!ex) return;
+        ex.muscleGroup = sel.value;
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-ex-cat]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const ex = day.gym.exercises.find((x) => x.id === sel.dataset.exCat);
+        if (!ex) return;
+        ex.category = sel.value;
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-ex-dur]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const ex = day.gym.exercises.find((x) => x.id === inp.dataset.exDur);
+        if (!ex) return;
+        ex.duration = Math.max(1, App.toNum(inp.value, 1));
+        recalcBurnIfAuto(ex);
+        syncSessionDuration(day);
+        persistDay(dk, day);
+        updateLiveTotalsDOM(ex);
+      });
+    });
+
+    main.querySelectorAll('[data-ex-burn]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const ex = day.gym.exercises.find((x) => x.id === inp.dataset.exBurn);
+        if (!ex) return;
+        ex.caloriesBurned = Math.max(0, Math.round(App.toNum(inp.value, 0)));
+        ex.burnSource = 'MANUAL';
+        persistDay(dk, day);
+        updateLiveTotalsDOM(ex);
+      });
+    });
+
+    main.querySelectorAll('[data-recalc-met]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ex = day.gym.exercises.find((x) => x.id === btn.dataset.recalcMet);
+        if (!ex) return;
+        Object.assign(ex, App.calcExerciseBurnMET(ex));
+        persistDay(dk, day);
+        showToast(`Recalculated ${ex.name}: ${ex.caloriesBurned} kcal`, 'ok');
+        App.renderView();
+      });
+    });
+
+    // --- Inline Set Weight / Reps / Done Edits (Auto-Updates Burn Live!) ---
+    main.querySelectorAll('[data-set-wt]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const [exId, si] = inp.dataset.setWt.split(':');
+        const ex = day.gym.exercises.find((x) => x.id === exId);
+        if (!ex?.sets?.[si]) return;
+        ex.sets[si].weight = Math.max(0, App.toNum(inp.value, 0));
+        recalcBurnIfAuto(ex);
+        persistDay(dk, day);
+        updateLiveTotalsDOM(ex);
+      });
+    });
+
+    main.querySelectorAll('[data-set-rep]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const [exId, si] = inp.dataset.setRep.split(':');
+        const ex = day.gym.exercises.find((x) => x.id === exId);
+        if (!ex?.sets?.[si]) return;
+        ex.sets[si].reps = Math.max(0, Math.round(App.toNum(inp.value, 0)));
+        recalcBurnIfAuto(ex);
+        persistDay(dk, day);
+        updateLiveTotalsDOM(ex);
+      });
+    });
+
+    main.querySelectorAll('[data-set-done]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const [exId, si] = chk.dataset.setDone.split(':');
+        const ex = day.gym.exercises.find((x) => x.id === exId);
+        if (!ex?.sets?.[si]) return;
+        ex.sets[si].done = chk.checked;
+        persistDay(dk, day);
+      });
+    });
+
+    // --- Add / Remove Set (Updates Duration & Burn Automatically) ---
+    main.querySelectorAll('[data-add-set]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ex = day.gym.exercises.find((x) => x.id === btn.dataset.addSet);
+        if (!ex) return;
+        const last = ex.sets[ex.sets.length - 1] || { weight: 0, reps: 10 };
+        ex.sets.push({ weight: last.weight, reps: last.reps, done: false });
+        ex.duration = Math.max(1, Math.round(App.toNum(ex.duration, 9)) + 3);
+        recalcBurnIfAuto(ex);
+        syncSessionDuration(day);
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-del-set]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [exId, si] = btn.dataset.delSet.split(':');
+        const ex = day.gym.exercises.find((x) => x.id === exId);
+        if (!ex || ex.sets.length <= 1) return showToast('Keep at least 1 set (or delete exercise)', 'err');
+        ex.sets.splice(Number(si), 1);
+        ex.duration = Math.max(2, Math.round(App.toNum(ex.duration, 9)) - 3);
+        recalcBurnIfAuto(ex);
+        syncSessionDuration(day);
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    // --- AI Burn Buttons (Single Exercise & All Session Exercises) ---
+    main.querySelectorAll('[data-ai-ex-burn]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const ex = day.gym.exercises.find((x) => x.id === btn.dataset.aiExBurn);
+        if (!ex) return;
+        btn.disabled = true;
+        btn.textContent = '...';
+        const res = await App.estimateExerciseBurnAI(ex);
+        Object.assign(ex, res);
+        persistDay(dk, day);
+        showToast(`${ex.name}: ${ex.caloriesBurned} kcal (${ex.burnSource})`, 'ok');
+        App.renderView();
+      });
+    });
+
+    document.getElementById('btn-ai-all-burn')?.addEventListener('click', async (e) => {
+      if (!day.gym.exercises.length) return showToast('No exercises to calculate', 'err');
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Calculating...';
+      for (const ex of day.gym.exercises) {
+        const res = await App.estimateExerciseBurnAI(ex);
+        Object.assign(ex, res);
+      }
+      persistDay(dk, day);
+      showToast('Updated burn for all exercises', 'ok');
+      App.renderView();
+    });
+
+    // --- Last 7 Days Muscle Filter ---
+    main.querySelectorAll('[data-filter-muscle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state._logMuscleFilter = btn.dataset.filterMuscle;
+        App.renderView();
+      });
+    });
+
+    // --- Excel Export / Sample / Import ---
+    document.getElementById('btn-export-7d')?.addEventListener('click', () => {
+      if (typeof App.exportLast7DaysExcel === 'function') return App.exportLast7DaysExcel(dk);
+      if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
+      const ws = XLSX.utils.json_to_sheet(filtered7Rows.length ? filtered7Rows : [{ Note: 'No sessions in last 7 days' }]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Last7Days');
+      XLSX.writeFile(wb, `FitWith_RD_7Day_Workouts_${dk}.xlsx`);
+    });
+
+    document.getElementById('btn-sample-xlsx')?.addEventListener('click', () => {
+      if (typeof App.downloadSampleExcel === 'function') return App.downloadSampleExcel();
+      if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
+      const rows = [
+        { Template: 'Push Day', Exercise: 'Incline Chest Press', Sets: 4, Reps: 10, WeightKg: 60, DurationMin: 12, MuscleGroup: 'Chest', Category: 'Compound Push' },
+        { Template: 'Push Day', Exercise: 'Lateral Raise', Sets: 3, Reps: 15, WeightKg: 10, DurationMin: 8, MuscleGroup: 'Shoulders', Category: 'Isolation' },
+      ];
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Templates');
+      XLSX.writeFile(wb, 'FitWith_RD_Sample_Workout.xlsx');
+    });
+
+    document.getElementById('gym-excel-import')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (typeof App.importWorkoutExcel === 'function') {
+        await App.importWorkoutExcel(file);
+        e.target.value = '';
+        return;
+      }
+      if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf);
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+        const imported = rows.filter((r) => r.Exercise || r.exercise || r.Name).map((r) => {
+          const ex = App.ensureExerciseDefaults({
+            id: App.uid('ex'),
+            name: String(r.Exercise || r.exercise || r.Name).trim(),
+            muscleGroup: r.MuscleGroup || r['Muscle Group'] || '',
+            category: r.Category || r['Exercise Category'] || '',
+            duration: App.toNum(r.DurationMin ?? r['Default Duration (min)'] ?? r.Duration, 9),
+            sets: Array.from({ length: Math.max(1, Math.round(App.toNum(r.Sets ?? r.sets, 3))) }, () => ({
+              weight: App.toNum(r.WeightKg ?? r.Weight ?? r.weight, 0),
+              reps: Math.round(App.toNum(r.Reps ?? r.reps, 10)),
+              done: false,
+            })),
+          });
+          Object.assign(ex, App.calcExerciseBurnMET(ex));
+          return ex;
+        });
+        if (!imported.length) return showToast('No valid exercises found in sheet', 'err');
+        day.gym.exercises.push(...imported);
+        syncSessionDuration(day);
+        persistDay(dk, day);
+        showToast(`Imported ${imported.length} exercises`, 'ok');
+        App.renderView();
+      } catch {
+        showToast('Could not parse Excel/CSV file', 'err');
+      } finally {
+        e.target.value = '';
+      }
+    });
+  };
+
+  App.renderGym = renderGym;
+}
+
+export { registerGym as registerGymView };
+export default registerGym;
