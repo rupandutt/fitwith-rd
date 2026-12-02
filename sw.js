@@ -1,4 +1,4 @@
-const CACHE = 'fitwith-rd-v3';
+const CACHE = 'fitwith-rd-v4';
 const ASSETS = [
   '/',
   '/index.html',
@@ -23,11 +23,16 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
+  const req = e.request.destination === 'script' || e.request.destination === 'document'
+    ? new Request(e.request, { cache: 'no-store' })
+    : e.request;
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then((r) => {
-        const clone = r.clone();
-        caches.open(CACHE).then((ca) => ca.put(e.request, clone));
+        if (r && r.ok) {
+          const clone = r.clone();
+          caches.open(CACHE).then((ca) => ca.put(e.request, clone));
+        }
         return r;
       })
       .catch(() => caches.match(e.request))
