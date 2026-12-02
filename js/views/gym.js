@@ -41,7 +41,6 @@ export function registerGym(App) {
     const day = App.getDayLog(dk);
     day.gym.exercises = (day.gym.exercises || []).map((ex) => App.ensureExerciseDefaults(ex));
 
-    // Track expanded exercise IDs cleanly across re-renders
     if (!state._expandedExIds) state._expandedExIds = {};
     if (state._logMuscleFilter === undefined) state._logMuscleFilter = 'All';
 
@@ -49,7 +48,6 @@ export function registerGym(App) {
     const CATS = App.EXERCISE_CATEGORIES || ['Compound Push', 'Compound Pull', 'Lower Body', 'Isolation', 'Core / Stability', 'Cardio / Conditioning'];
     const COLORS = App.MUSCLE_COLORS || {};
 
-    // Session totals & per-muscle breakdown
     let totalSets = 0, totalVol = 0, totalDur = 0, totalBurn = 0;
     const muscleMap = {};
     day.gym.exercises.forEach((ex) => {
@@ -71,7 +69,6 @@ export function registerGym(App) {
       muscleMap[mg].burn += exBurn;
     });
 
-    // Build Last 7 Days Activity Log
     const last7Keys = Array.from({ length: 7 }, (_, i) => App.shiftDateKey(dk, -i));
     const last7Rows = [];
     last7Keys.forEach((k) => {
@@ -107,7 +104,6 @@ export function registerGym(App) {
 
     main.innerHTML = `
       <div class="space-y-5">
-        <!-- Session Header & KPIs -->
         <div class="soft-card p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -129,7 +125,6 @@ export function registerGym(App) {
             </div>
           </div>
 
-          <!-- Saved Templates (Appends to Bottom — Never Deletes Manual Exercises) -->
           <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-[11px] font-bold uppercase tracking-wider text-muted">Saved Templates (Appends Below Existing Exercises)</span>
@@ -160,7 +155,6 @@ export function registerGym(App) {
           ` : ''}
         </div>
 
-        <!-- Add New Exercise (Inserts at TOP) -->
         <div class="soft-card p-5 space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="font-display font-bold text-sm">Add Exercise <span class="text-[11px] font-normal text-muted">(appears at top)</span></h3>
@@ -172,7 +166,7 @@ export function registerGym(App) {
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
             <div class="col-span-2 sm:col-span-5">
-              <input id="new-ex-name" type="text" placeholder="Exercise name (e.g., Incline Chest Press, Warmup, Squat)" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+              <input id="new-ex-name" type="text" placeholder="Exercise name (e.g., Incline Chest Press, Warmup)" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
             <div class="sm:col-span-2">
               <input id="new-ex-sets" type="number" min="1" max="15" value="3" placeholder="Sets" title="Sets" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
@@ -187,12 +181,8 @@ export function registerGym(App) {
               <button id="btn-add-exercise" type="button" class="w-full h-full px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">+ Add</button>
             </div>
           </div>
-          <div class="flex flex-wrap gap-3 text-[11px] text-muted">
-            <span>Tip: Fields are <strong>Name</strong> · <strong>Sets</strong> · <strong>Reps</strong> · <strong>Weight (kg)</strong>. Calorie burn automatically scales with exercise type, sets, reps, weight & duration.</span>
-          </div>
         </div>
 
-        <!-- Logged Exercises List -->
         <div class="space-y-3" id="gym-exercise-list">
           ${day.gym.exercises.length ? day.gym.exercises.map((ex, idx) => {
             const expanded = Boolean(state._expandedExIds[ex.id]);
@@ -207,7 +197,6 @@ export function registerGym(App) {
 
             return `
               <div class="soft-card overflow-hidden" data-ex-card="${esc(ex.id)}">
-                <!-- Collapsible Header -->
                 <div class="p-4 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none" data-toggle-ex="${esc(ex.id)}">
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-2">
@@ -231,7 +220,6 @@ export function registerGym(App) {
                   </div>
                 </div>
 
-                <!-- Expanded Body -->
                 ${expanded ? `
                   <div class="px-4 pb-4 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -257,7 +245,6 @@ export function registerGym(App) {
                       </div>
                     </div>
 
-                    <!-- Sets Table -->
                     <div class="space-y-1.5">
                       <div class="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-muted px-1">
                         <div class="col-span-2">Set</div>
@@ -300,7 +287,6 @@ export function registerGym(App) {
           `}
         </div>
 
-        <!-- Last 7 Days Activity Log & Excel Tools -->
         <div class="soft-card p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -310,8 +296,10 @@ export function registerGym(App) {
             <div class="flex flex-wrap gap-2">
               <button id="btn-export-7d" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">Export 7D (.xlsx)</button>
               <button id="btn-sample-xlsx" type="button" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Sample .xlsx</button>
-              <label for="gym-excel-import" class="cursor-pointer px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Import .xlsx</label>
-              <input id="gym-excel-import" type="file" accept=".xlsx,.xls,.csv" class="sr-only" />
+              <label class="relative overflow-hidden cursor-pointer px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                Import .xlsx
+                <input id="gym-excel-import" type="file" accept=".xlsx,.xls,.csv" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />
+              </label>
             </div>
           </div>
 
@@ -357,7 +345,6 @@ export function registerGym(App) {
       </div>
     `;
 
-    // --- Helper to refresh live KPI numbers in-place without losing mobile input focus ---
     const updateLiveTotalsDOM = (changedEx) => {
       let sCnt = 0, vSum = 0, dSum = 0, bSum = 0;
       day.gym.exercises.forEach((ex) => {
@@ -388,7 +375,6 @@ export function registerGym(App) {
       }
     };
 
-    // --- Attendance Status Buttons ---
     main.querySelectorAll('[data-gym-status]').forEach((btn) => {
       btn.addEventListener('click', () => {
         day.gym.status = btn.dataset.gymStatus;
@@ -397,7 +383,7 @@ export function registerGym(App) {
       });
     });
 
-    // --- Load Saved Template: APPENDS to Bottom (Never Deletes Manual Exercises!) ---
+    // Templates APPEND to bottom without deleting manually added exercises
     main.querySelectorAll('[data-load-tpl]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tpl = (state.templates || []).find((t) => t.id === btn.dataset.loadTpl);
@@ -418,7 +404,6 @@ export function registerGym(App) {
           Object.assign(ex, App.calcExerciseBurnMET(ex));
           return ex;
         });
-        // Append template exercises to the bottom, preserving all existing/manual exercises
         day.gym.exercises.push(...appended);
         if (day.gym.status === 'unlogged') day.gym.status = 'completed';
         syncSessionDuration(day);
@@ -428,7 +413,6 @@ export function registerGym(App) {
       });
     });
 
-    // --- Save Current Session as Template ---
     document.getElementById('btn-save-template')?.addEventListener('click', () => {
       if (!day.gym.exercises.length) return showToast('Add at least 1 exercise first', 'err');
       const tplName = prompt('Template name (e.g., Push Day, Pull Day):');
@@ -453,7 +437,7 @@ export function registerGym(App) {
       App.renderView();
     });
 
-    // --- Add Manual Exercise: Inserts at TOP (unshift) & Auto-Expands ---
+    // Manual exercises insert at TOP (unshift)
     const addManualExercise = () => {
       const name = document.getElementById('new-ex-name')?.value.trim();
       if (!name) return showToast('Enter an exercise name', 'err');
@@ -469,7 +453,6 @@ export function registerGym(App) {
       });
       Object.assign(ex, App.calcExerciseBurnMET(ex));
 
-      // Place newly added exercise on TOP
       day.gym.exercises.unshift(ex);
       state._expandedExIds[ex.id] = true;
       if (day.gym.status === 'unlogged') day.gym.status = 'completed';
@@ -484,7 +467,6 @@ export function registerGym(App) {
       if (e.key === 'Enter') { e.preventDefault(); addManualExercise(); }
     });
 
-    // --- Expand / Collapse Controls ---
     document.getElementById('btn-expand-all')?.addEventListener('click', () => {
       day.gym.exercises.forEach((ex) => { state._expandedExIds[ex.id] = true; });
       App.renderView();
@@ -503,7 +485,6 @@ export function registerGym(App) {
       });
     });
 
-    // --- Delete Exercise ---
     main.querySelectorAll('[data-del-ex]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -516,7 +497,6 @@ export function registerGym(App) {
       });
     });
 
-    // --- Inline Exercise Field Edits with Live Accurate Burn Recalculation ---
     main.querySelectorAll('[data-ex-muscle]').forEach((sel) => {
       sel.addEventListener('change', () => {
         const ex = day.gym.exercises.find((x) => x.id === sel.dataset.exMuscle);
@@ -571,7 +551,6 @@ export function registerGym(App) {
       });
     });
 
-    // --- Inline Set Weight / Reps / Done Edits (Auto-Updates Burn Live!) ---
     main.querySelectorAll('[data-set-wt]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const [exId, si] = inp.dataset.setWt.split(':');
@@ -606,7 +585,6 @@ export function registerGym(App) {
       });
     });
 
-    // --- Add / Remove Set (Updates Duration & Burn Automatically) ---
     main.querySelectorAll('[data-add-set]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ex = day.gym.exercises.find((x) => x.id === btn.dataset.addSet);
@@ -635,7 +613,6 @@ export function registerGym(App) {
       });
     });
 
-    // --- AI Burn Buttons (Single Exercise & All Session Exercises) ---
     main.querySelectorAll('[data-ai-ex-burn]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -665,7 +642,6 @@ export function registerGym(App) {
       App.renderView();
     });
 
-    // --- Last 7 Days Muscle Filter ---
     main.querySelectorAll('[data-filter-muscle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state._logMuscleFilter = btn.dataset.filterMuscle;
@@ -673,7 +649,6 @@ export function registerGym(App) {
       });
     });
 
-    // --- Excel Export / Sample / Import ---
     document.getElementById('btn-export-7d')?.addEventListener('click', () => {
       if (typeof App.exportLast7DaysExcel === 'function') return App.exportLast7DaysExcel(dk);
       if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
