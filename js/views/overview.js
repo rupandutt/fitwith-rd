@@ -101,7 +101,7 @@ export default function registerOverview(App) {
               <div><h2 class="font-display font-bold text-sm text-ink">7-Day Muscle & Category Intelligence</h2><p class="text-xs text-muted">Auto-classified from your daily logged exercises</p></div>
               <div class="flex items-center gap-1 bg-subtle p-1 rounded-xl border border-line text-xs">
                 <button data-mm="sets" class="px-2.5 py-1 rounded-lg font-medium ${state.muscleMetric === 'sets' ? 'bg-card text-ink shadow-sm' : 'text-muted'}">Sets</button>
-                <button data-mm="volume" class="px-2.5 py-1 rounded-lg font-medium ${state.muscleMetric === 'volume' ? 'bg-card text-ink shadow-sm' : 'text-muted'}">Volume (kg)</button>
+                <button data-mm="volume" class="px-2.5 py-1 rounded-lg font-medium ${state.muscleMetric === 'volume' ? 'bg-card text-ink shadow-sm' : 'text-muted'}">External Volume (kg)</button>
               </div>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">

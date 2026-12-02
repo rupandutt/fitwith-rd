@@ -148,11 +148,11 @@ export function registerAI(App) {
     if (isCardio) {
       return { muscleGroup: 'Cardio', category: 'Cardio / Conditioning', isWarmup: false, isCardio: true, tier: 'cardio' };
     }
-    if (/chest|bench|pec|incline.*press|decline.*press|push[\s-]?up|chest\s*fly|cable\s*cross/.test(n)) {
+    if (/chest|pec|incline.*press|decline.*press|push[\s-]?up|chest\s*fly|cable\s*cross/.test(n) || (/bench/.test(n) && !/dip/.test(n))) {
       const iso = /fly|pec\s*deck|cable\s*cross|pullover/.test(n);
       return { muscleGroup: 'Chest', category: iso ? 'Isolation' : 'Compound Push', isWarmup: false, isCardio: false, tier: iso ? 'isolation' : 'upper_compound' };
     }
-    if (/back|lat|pull[\s-]?up|chin[\s-]?up|row|pulldown|deadlift|shrug|face\s*pull|hyperextension/.test(n)) {
+    if (/back|lat|pull[\s-]?up|chin[\s-]?up|row|pulldown|deadlift|dead[\s-]?hang|active hang|shrug|face\s*pull|hyperextension/.test(n)) {
       if (/deadlift/.test(n)) return { muscleGroup: 'Back', category: 'Lower Body', isWarmup: false, isCardio: false, tier: 'lower_compound' };
       const iso = /shrug|face\s*pull|straight\s*arm|pullover/.test(n);
       return { muscleGroup: 'Back', category: iso ? 'Isolation' : 'Compound Pull', isWarmup: false, isCardio: false, tier: iso ? 'isolation' : 'upper_compound' };
@@ -187,11 +187,30 @@ export function registerAI(App) {
     return { muscleGroup: 'Full Body', category: 'Isolation', isWarmup: false, isCardio: false, tier: 'isolation' };
   };
 
+  const LOAD_MODES = ['external', 'bodyweight', 'assisted', 'timed-hold'];
+  const inferExerciseLoadMode = (name = '') => {
+    const n = String(name).toLowerCase();
+    if (/dead[\s-]?hang|active hang|passive hang|hang hold|static hold|isometric hold|plank|wall sit/.test(n)) return 'timed-hold';
+    if (/bodyweight|air squat|pull[\s-]?up|chin[\s-]?up|dip|push[\s-]?up|inverted row/.test(n)) return 'bodyweight';
+    return 'external';
+  };
+  const getExerciseLoadMode = (ex = {}) =>
+    LOAD_MODES.includes(ex.loadMode) ? ex.loadMode : inferExerciseLoadMode(ex.name);
+  const defaultBodyweightFactor = (name = '', mode = 'bodyweight') => {
+    const n = String(name).toLowerCase();
+    if (mode === 'timed-hold' || /pull[\s-]?up|chin[\s-]?up/.test(n)) return 1;
+    if (/dip/.test(n)) return 0.65;
+    if (/push[\s-]?up/.test(n)) return 0.65;
+    return 0.7;
+  };
+
   // --- Physiology-Accurate Per-Exercise Burn Calculator ---
   const calcExerciseBurnMET = (ex = {}) => {
     const bw = Math.max(40, App.toNum(App.getLatestWeight?.(), App.state?.settings?.startWeight || 75));
     const name = String(ex.name || '').trim();
     const n = name.toLowerCase();
+    const loadMode = getExerciseLoadMode(ex);
+    const bwFactor = Math.max(0, Math.min(1.5, App.toNum(ex.bodyweightFactor, defaultBodyweightFactor(name, loadMode))));
     const sets = Array.isArray(ex.sets) ? ex.sets : [];
     const totalSets = Math.max(1, sets.length);
     const duration = Math.max(1, App.toNum(ex.duration, Math.max(3, totalSets * 3)));
@@ -218,15 +237,23 @@ export function registerAI(App) {
       return { caloriesBurned, metUsed: Number(met.toFixed(1)), burnSource: 'ACSM_MET' };
     }
 
+    if (loadMode === 'timed-hold') {
+      const holdMin = sets.reduce((sum, s) => sum + Math.max(0, App.toNum(s?.holdSeconds, 0)), 0) / 60;
+      const activeMin = Math.min(duration, holdMin);
+      const restMin = Math.max(0, duration - activeMin);
+      const met = 3.0 + (bwFactor * 0.5);
+      const caloriesBurned = Math.max(1, Math.round(
+        met * kcalPerMinPerMet * activeMin + 1.5 * kcalPerMinPerMet * restMin
+      ));
+      return { caloriesBurned, metUsed: Number(Math.max(1.5, Math.min(14, caloriesBurned / (kcalPerMinPerMet * duration))).toFixed(1)), burnSource: 'ACSM_MET' };
+    }
+
     const tierSpec = {
       lower_compound: { activeMet: 7.5, restMet: 2.4, secPerRep: 4.0, kcalPerTon: 7.2, bwFrac: 0.55 },
       upper_compound: { activeMet: 6.2, restMet: 2.1, secPerRep: 3.5, kcalPerTon: 6.0, bwFrac: 0.65 },
       core:           { activeMet: 4.5, restMet: 1.7, secPerRep: 3.2, kcalPerTon: 4.5, bwFrac: 0.25 },
       isolation:      { activeMet: 4.3, restMet: 1.6, secPerRep: 3.0, kcalPerTon: 4.5, bwFrac: 0.10 },
     }[cls.tier] || { activeMet: 4.5, restMet: 1.7, secPerRep: 3.2, kcalPerTon: 4.8, bwFrac: 0.15 };
-
-    const isBodyweightMove = /push[\s-]?up|pull[\s-]?up|chin[\s-]?up|dip|lunge|squat|plank|crunch|sit[\s-]?up|leg\s*raise|step[\s-]?up|inverted\s*row/.test(n);
-    const isAddedBwMove = /pull[\s-]?up|chin[\s-]?up|dip/.test(n);
 
     let totalReps = 0;
     let totalVolumeKg = 0;
@@ -235,8 +262,8 @@ export function registerAI(App) {
       const w = Math.max(0, App.toNum(s?.weight, 0));
       totalReps += r;
       let effWeight = w;
-      if (w > 0 && isAddedBwMove) effWeight = bw * 0.85 + w;
-      else if (w === 0 && isBodyweightMove) effWeight = bw * tierSpec.bwFrac;
+      if (loadMode === 'bodyweight') effWeight = bw * bwFactor + w;
+      else if (loadMode === 'assisted') effWeight = Math.max(0, bw * bwFactor - w);
       totalVolumeKg += effWeight * r;
     });
 
@@ -263,6 +290,11 @@ export function registerAI(App) {
 
   const ensureExerciseDefaults = (ex) => {
     if (!ex.id) ex.id = App.uid('ex');
+    const hadLoadMode = LOAD_MODES.includes(ex.loadMode);
+    ex.loadMode = getExerciseLoadMode(ex);
+    if (ex.loadMode !== 'external') {
+      ex.bodyweightFactor = Math.max(0, Math.min(1.5, App.toNum(ex.bodyweightFactor, defaultBodyweightFactor(ex.name, ex.loadMode))));
+    }
     if (!Array.isArray(ex.sets)) {
       ex.sets = Array.from({ length: Math.max(1, Math.round(Number(ex.sets) || 3)) }, () => ({
         weight: Number(ex.weight) || 0,
@@ -270,6 +302,11 @@ export function registerAI(App) {
         done: false,
       }));
     }
+    ex.sets.forEach((set) => {
+      set.weight = Math.max(0, App.toNum(set.weight, 0));
+      set.reps = Math.max(0, Math.round(App.toNum(set.reps, 0)));
+      if (ex.loadMode === 'timed-hold') set.holdSeconds = Math.max(0, Math.round(App.toNum(set.holdSeconds, 0)));
+    });
     if (!ex.muscleGroup || !ex.category) {
       const c = classifyExerciseLocal(ex.name);
       ex.muscleGroup ||= c.muscleGroup;
@@ -278,7 +315,8 @@ export function registerAI(App) {
     if (ex.duration === undefined || ex.duration === null) {
       ex.duration = Math.max(4, (ex.sets?.length || 3) * 3);
     }
-    if (ex.caloriesBurned === undefined || ex.caloriesBurned === null) {
+    if (ex.caloriesBurned === undefined || ex.caloriesBurned === null ||
+      (!hadLoadMode && ex.loadMode !== 'external' && ex.burnSource && ex.burnSource !== 'MANUAL')) {
       Object.assign(ex, calcExerciseBurnMET(ex));
     }
     return ex;
@@ -289,16 +327,21 @@ export function registerAI(App) {
     try {
       const bw = Math.max(40, App.toNum(App.getLatestWeight?.(), App.state?.settings?.startWeight || 75));
       const sets = Array.isArray(ex.sets) ? ex.sets : [];
-      const setSummary = sets.map((s, i) => `Set ${i + 1}: ${Number(s.reps) || 0} reps @ ${Number(s.weight) || 0} kg`).join(', ');
+      const loadMode = getExerciseLoadMode(ex);
+      const bwFactor = Math.max(0, Math.min(1.5, App.toNum(ex.bodyweightFactor, defaultBodyweightFactor(ex.name, loadMode))));
+      const setSummary = sets.map((s, i) => loadMode === 'timed-hold'
+        ? `Set ${i + 1}: ${Number(s.holdSeconds) || 0} sec hold @ ${Number(s.weight) || 0} kg added`
+        : `Set ${i + 1}: ${Number(s.reps) || 0} reps @ ${Number(s.weight) || 0} kg ${loadMode === 'assisted' ? 'assistance' : loadMode === 'bodyweight' ? 'added' : 'external'}`).join(', ');
       const totalVol = sets.reduce((sum, s) => sum + (Number(s.reps) || 0) * (Number(s.weight) || 0), 0);
       const duration = Math.max(1, App.toNum(ex.duration, 9));
 
       const prompt = [
         'You are an ACSM-certified exercise physiologist. Calculate realistic calories burned for this single exercise.',
         `User Body Weight: ${bw} kg.`,
-        `Exercise: "${ex.name}" | Muscle: ${ex.muscleGroup || 'Auto'} | Duration (including inter-set rest): ${duration} min.`,
-        `Logged Sets (${sets.length}): ${setSummary || 'None'} | Total Lifted Weight Volume: ${Math.round(totalVol)} kg.`,
+        `Exercise: "${ex.name}" | Muscle: ${ex.muscleGroup || 'Auto'} | Load mode: ${loadMode} | Estimated bodyweight contribution: ${Math.round(bwFactor * 100)}% | Duration (including inter-set rest): ${duration} min.`,
+        `Logged Sets (${sets.length}): ${setSummary || 'None'} | Recorded weight values: ${Math.round(totalVol)} kg·reps (assistance values are not lifted volume).`,
         'Use the user bodyweight, active lifting time versus rest time, and mechanical work per ton lifted. Warm-ups/stretching: 2.2-2.8 MET. Isolation: 4.3 active / 1.6 rest MET. Core: 4.5 active / 1.7 rest MET. Upper compounds: 6.2 active / 2.1 rest MET. Lower compounds: 7.5 active / 2.4 rest MET. Cardio: 3.8-9.8 MET.',
+        'For timed holds, use active hold seconds rather than reps. For bodyweight or assisted sets, account for the configured bodyweight contribution and added/assistance load; do not treat assistance as lifted load.',
         'Return ONLY valid JSON: {"caloriesBurned": integer, "metUsed": number, "muscleGroup": string, "category": string}',
       ].join('\n');
       const data = await callGemini({
@@ -421,6 +464,9 @@ export function registerAI(App) {
     callGemini,
     compressImageFile,
     classifyExerciseLocal,
+    inferExerciseLoadMode,
+    getExerciseLoadMode,
+    defaultBodyweightFactor,
     classifyExerciseAI,
     calcExerciseBurnMET,
     ensureExerciseDefaults,

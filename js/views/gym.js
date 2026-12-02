@@ -16,23 +16,59 @@ export function registerGym(App) {
     }
   };
 
+  const getLoadStats = (ex) => {
+    const mode = App.getExerciseLoadMode(ex);
+    const sets = ex.sets || [];
+    const reps = sets.reduce((sum, set) => sum + Math.max(0, App.toNum(set.reps, 0)), 0);
+    const holdSeconds = sets.reduce((sum, set) => sum + Math.max(0, App.toNum(set.holdSeconds, 0)), 0);
+    const externalVolume = mode === 'assisted' || mode === 'timed-hold'
+      ? 0
+      : sets.reduce((sum, set) => sum + Math.max(0, App.toNum(set.weight, 0)) * Math.max(0, App.toNum(set.reps, 0)), 0);
+    return { mode, reps, holdSeconds, externalVolume };
+  };
+
+  const loadSummary = (ex) => {
+    const stats = getLoadStats(ex);
+    const weights = (ex.sets || []).map((set) => Math.max(0, App.toNum(set.weight, 0)));
+    const loadValues = weights.some(Boolean) ? ` · ${weights.map((weight) => `${weight}kg`).join('/')}` : '';
+    const bwPct = Math.round(App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, stats.mode)) * 100);
+    if (stats.mode === 'timed-hold') return `${(ex.sets || []).length} sets · ${stats.holdSeconds ? `BW hold ${stats.holdSeconds}s` : 'hold time not entered'} · BW ${bwPct}%${loadValues}`;
+    if (stats.mode === 'bodyweight') return `${(ex.sets || []).length} sets · BW ${bwPct}% × ${stats.reps} reps${stats.externalVolume ? ` · ${Math.round(stats.externalVolume)} kg·reps added` : ''}`;
+    if (stats.mode === 'assisted') return `${(ex.sets || []).length} sets · BW ${bwPct}% × ${stats.reps} reps · assist ${weights.map((weight) => `${weight}kg`).join('/')}`;
+    return `${(ex.sets || []).length} sets · ${Math.round(stats.externalVolume)} kg external volume`;
+  };
+
+  const loadModeLabel = (mode) => ({
+    external: 'External load',
+    bodyweight: 'Bodyweight + added load',
+    assisted: 'Assisted bodyweight',
+    'timed-hold': 'Timed bodyweight hold',
+  }[mode] || 'External load');
+
   const getExerciseHistory = (name, beforeDateKey) => {
     const target = String(name || '').trim().toLowerCase();
-    if (!target) return { bestWeight: 0, lastSession: null };
-    let bestWeight = 0;
+    if (!target) return { bestWeight: 0, bestReps: 0, bestHoldSeconds: 0, lastSession: null };
+    let bestWeight = 0, bestReps = 0, bestHoldSeconds = 0;
     let lastSession = null;
     const keys = Object.keys(App.state.dailyLogs || {}).filter((k) => k < beforeDateKey).sort();
     for (const k of keys) {
       const exs = App.state.dailyLogs[k]?.gym?.exercises || [];
       for (const ex of exs) {
         if (String(ex.name || '').trim().toLowerCase() === target) {
+          const mode = App.getExerciseLoadMode(ex);
           const maxW = Math.max(0, ...(ex.sets || []).map((s) => Number(s.weight) || 0));
           if (maxW > bestWeight) bestWeight = maxW;
-          lastSession = { date: k, sets: ex.sets || [] };
+          if (mode === 'bodyweight' || mode === 'assisted') {
+            bestReps = Math.max(bestReps, ...(ex.sets || []).map((s) => Number(s.reps) || 0));
+          }
+          if (mode === 'timed-hold') {
+            bestHoldSeconds = Math.max(bestHoldSeconds, ...(ex.sets || []).map((s) => Number(s.holdSeconds) || 0));
+          }
+          lastSession = { date: k, name: ex.name, loadMode: mode, sets: ex.sets || [] };
         }
       }
     }
-    return { bestWeight, lastSession };
+    return { bestWeight, bestReps, bestHoldSeconds, lastSession };
   };
 
   const renderGym = (main) => {
@@ -49,23 +85,28 @@ export function registerGym(App) {
     const CATS = App.EXERCISE_CATEGORIES || ['Compound Push', 'Compound Pull', 'Lower Body', 'Isolation', 'Core / Stability', 'Cardio / Conditioning'];
     const COLORS = App.MUSCLE_COLORS || {};
 
-    let totalSets = 0, totalVol = 0, totalDur = 0, totalBurn = 0;
+    let totalSets = 0, totalVol = 0, totalDur = 0, totalBurn = 0, totalBwReps = 0, totalHoldSeconds = 0;
     const muscleMap = {};
     day.gym.exercises.forEach((ex) => {
       const sets = ex.sets || [];
-      const exVol = sets.reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+      const stats = getLoadStats(ex);
+      const exVol = stats.externalVolume;
       const exDur = Math.max(0, App.toNum(ex.duration, 0));
       const exBurn = Math.max(0, Math.round(App.toNum(ex.caloriesBurned, 0)));
       totalSets += sets.length;
       totalVol += exVol;
+      if (stats.mode === 'bodyweight' || stats.mode === 'assisted') totalBwReps += stats.reps;
+      totalHoldSeconds += stats.holdSeconds;
       totalDur += exDur;
       totalBurn += exBurn;
 
       const mg = ex.muscleGroup || 'Full Body';
-      if (!muscleMap[mg]) muscleMap[mg] = { exercises: 0, sets: 0, volume: 0, duration: 0, burn: 0 };
+      if (!muscleMap[mg]) muscleMap[mg] = { exercises: 0, sets: 0, volume: 0, bwReps: 0, holdSeconds: 0, duration: 0, burn: 0 };
       muscleMap[mg].exercises++;
       muscleMap[mg].sets += sets.length;
       muscleMap[mg].volume += exVol;
+      if (stats.mode === 'bodyweight' || stats.mode === 'assisted') muscleMap[mg].bwReps += stats.reps;
+      muscleMap[mg].holdSeconds += stats.holdSeconds;
       muscleMap[mg].duration += exDur;
       muscleMap[mg].burn += exBurn;
     });
@@ -77,7 +118,7 @@ export function registerGym(App) {
       if (!dLog?.gym?.exercises?.length) return;
       dLog.gym.exercises.forEach((ex) => {
         const sets = ex.sets || [];
-        const vol = sets.reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+        const stats = getLoadStats(ex);
         last7Rows.push({
           date: k,
           status: dLog.gym.status || 'completed',
@@ -85,9 +126,9 @@ export function registerGym(App) {
           muscleGroup: ex.muscleGroup || 'Full Body',
           category: ex.category || 'Isolation',
           setsCount: sets.length,
-          repsAvg: sets.length ? Math.round(sets.reduce((s, r) => s + (Number(r.reps) || 0), 0) / sets.length) : 0,
-          maxWeight: Math.max(0, ...sets.map((s) => Number(s.weight) || 0)),
-          volume: Math.round(vol),
+          work: stats.mode === 'timed-hold' ? (stats.holdSeconds ? `${stats.holdSeconds}s hold` : 'hold time not entered') : `${stats.reps} reps`,
+          load: loadModeLabel(stats.mode),
+          volume: Math.round(stats.externalVolume),
           duration: Math.round(App.toNum(ex.duration, 0)),
           burn: Math.round(App.toNum(ex.caloriesBurned, 0)),
         });
@@ -113,7 +154,9 @@ export function registerGym(App) {
               <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Workout Session · ${esc(dk)}</div>
               <div class="flex flex-wrap items-center gap-4 mt-1 text-sm">
                 <span><strong id="gym-kpi-sets">${totalSets}</strong> <span class="text-muted text-xs">sets</span></span>
-                <span><strong id="gym-kpi-vol">${Math.round(totalVol).toLocaleString()}</strong> <span class="text-muted text-xs">kg vol</span></span>
+                <span><strong id="gym-kpi-vol">${Math.round(totalVol).toLocaleString()}</strong> <span class="text-muted text-xs">external kg·reps</span></span>
+                <span id="gym-kpi-bw-reps-wrap" class="${totalBwReps ? '' : 'hidden'}"><strong id="gym-kpi-bw-reps">${totalBwReps}</strong> <span class="text-muted text-xs">BW reps</span></span>
+                <span id="gym-kpi-hold-wrap" class="${totalHoldSeconds ? '' : 'hidden'}"><strong id="gym-kpi-hold">${totalHoldSeconds}</strong> <span class="text-muted text-xs">hold sec</span></span>
                 <label class="inline-flex items-center gap-1"><input id="gym-kpi-dur" type="number" min="0" value="${sessionDuration}" aria-label="Session duration in minutes" class="w-14 rounded-lg px-1.5 py-1 text-center text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /><span class="text-muted text-xs">min</span></label>
                 <span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs font-bold">
                   🔥 <span id="gym-kpi-burn">${totalBurn}</span> kcal burn
@@ -159,7 +202,7 @@ export function registerGym(App) {
                 <div class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-[11px] flex items-center gap-1.5">
                   <span class="w-2 h-2 rounded-full" style="background:${COLORS[mg] || '#F43F5E'}"></span>
                   <strong>${esc(mg)}</strong>
-                  <span class="text-muted">${st.sets}s · ${Math.round(st.volume)}kg · ${Math.round(st.burn)} kcal</span>
+                  <span class="text-muted">${st.sets}s · ${Math.round(st.volume)} kg·reps ext${st.bwReps ? ` · ${st.bwReps} BW reps` : ''}${st.holdSeconds ? ` · ${st.holdSeconds}s hold` : ''} · ${Math.round(st.burn)} kcal</span>
                 </div>
               `).join('')}
             </div>
@@ -176,13 +219,13 @@ export function registerGym(App) {
             </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
-            <div class="col-span-2 sm:col-span-5">
+            <div class="col-span-2 sm:col-span-4">
               <input id="new-ex-name" type="text" placeholder="Exercise name (e.g., Incline Chest Press, Warmup)" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="sm:col-span-2">
+            <div class="sm:col-span-1">
               <input id="new-ex-sets" type="number" min="1" max="15" value="3" placeholder="Sets" title="Sets" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="sm:col-span-2">
+            <div class="sm:col-span-1">
               <input id="new-ex-reps" type="number" min="1" value="10" placeholder="Reps" title="Reps" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
             <div class="sm:col-span-1">
@@ -191,22 +234,43 @@ export function registerGym(App) {
             <div class="sm:col-span-1">
               <input id="new-ex-duration" type="number" min="1" max="180" value="9" placeholder="min" title="Duration (min)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
+            <label class="col-span-2 sm:col-span-3 text-[10px] font-semibold text-muted">
+              Load type
+              <select id="new-ex-load-mode" class="w-full rounded-xl px-2 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <option value="auto" selected>Auto-detect</option>
+                <option value="external">External</option>
+                <option value="bodyweight">Bodyweight + load</option>
+                <option value="assisted">Assisted bodyweight</option>
+                <option value="timed-hold">Timed hold</option>
+              </select>
+            </label>
             <div class="sm:col-span-1">
               <button id="btn-add-exercise" type="button" class="w-full h-full px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">+ Add</button>
             </div>
           </div>
+          <p class="text-[10px] text-muted">Auto-detect recognizes common bodyweight moves. You can change the load type and estimated bodyweight contribution in exercise details.</p>
         </div>
 
         <div class="space-y-3" id="gym-exercise-list">
           ${day.gym.exercises.length ? day.gym.exercises.map((ex, idx) => {
             const expanded = Boolean(state._expandedExIds[ex.id]);
             const sets = ex.sets || [];
-            const exVol = sets.reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+            const stats = getLoadStats(ex);
             const maxW = Math.max(0, ...sets.map((s) => Number(s.weight) || 0));
+            const maxReps = Math.max(0, ...sets.map((s) => Number(s.reps) || 0));
+            const maxHold = Math.max(0, ...sets.map((s) => Number(s.holdSeconds) || 0));
             const hist = getExerciseHistory(ex.name, dk);
-            const isPR = maxW > 0 && hist.bestWeight > 0 && maxW > hist.bestWeight;
-            const lastHint = hist.lastSession?.sets?.length
-              ? `Last (${hist.lastSession.date.slice(5)}): ${hist.lastSession.sets.length}×${hist.lastSession.sets[0].reps} @ ${hist.lastSession.sets[0].weight}kg`
+            const isPR = stats.mode === 'timed-hold'
+              ? maxHold > hist.bestHoldSeconds && hist.bestHoldSeconds > 0
+              : stats.mode === 'assisted'
+                ? maxReps > hist.bestReps && hist.bestReps > 0
+                : stats.mode === 'bodyweight'
+                  ? (maxReps > hist.bestReps && hist.bestReps > 0) || (maxW > hist.bestWeight && hist.bestWeight > 0)
+                : maxW > hist.bestWeight && hist.bestWeight > 0;
+            const previousSet = hist.lastSession?.sets?.[0];
+            const previousMode = hist.lastSession ? App.getExerciseLoadMode(hist.lastSession) : 'external';
+            const lastHint = previousSet
+              ? `Last (${hist.lastSession.date.slice(5)}): ${hist.lastSession.sets.length}×${previousMode === 'timed-hold' ? (previousSet.holdSeconds ? `${previousSet.holdSeconds}s hold` : 'hold time not entered') : previousMode === 'bodyweight' ? `${previousSet.reps} reps · BW` : previousMode === 'assisted' ? `${previousSet.reps} reps · ${previousSet.weight}kg assist` : `${previousSet.reps} reps @ ${previousSet.weight}kg`}`
               : '';
 
             return `
@@ -221,7 +285,7 @@ export function registerGym(App) {
                       ${isPR ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">[NEW PR]</span>` : ''}
                     </div>
                     <div class="text-xs text-muted mt-1 flex flex-wrap items-center gap-3">
-                      <span>${sets.length} sets · <span data-ex-vol="${esc(ex.id)}">${Math.round(exVol)}</span> kg vol</span>
+                      <span data-ex-load-summary="${esc(ex.id)}">${esc(loadSummary(ex))}</span>
                       <span>⏱ <span data-ex-dur-label="${esc(ex.id)}">${Math.round(App.toNum(ex.duration, 0))}</span> min</span>
                       <span class="text-amber-600 dark:text-amber-400 font-semibold">🔥 <span data-ex-burn-label="${esc(ex.id)}">${Math.round(App.toNum(ex.caloriesBurned, 0))}</span> kcal <span class="text-[10px] opacity-75">(${esc(ex.burnSource || 'MET')})</span></span>
                       ${lastHint ? `<span class="text-[11px] text-sky-600 dark:text-sky-400">${esc(lastHint)}</span>` : ''}
@@ -238,7 +302,7 @@ export function registerGym(App) {
 
                 ${expanded ? `
                   <div class="px-4 pb-4 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                       <div>
                         <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Muscle Group</label>
                         <select data-ex-muscle="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
@@ -252,6 +316,18 @@ export function registerGym(App) {
                         </select>
                       </div>
                       <div>
+                        <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Load Type</label>
+                        <select data-ex-load-mode="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                          ${['external', 'bodyweight', 'assisted', 'timed-hold'].map((mode) => `<option value="${mode}" ${stats.mode === mode ? 'selected' : ''}>${loadModeLabel(mode)}</option>`).join('')}
+                        </select>
+                      </div>
+                      ${stats.mode !== 'external' ? `
+                        <div>
+                          <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Bodyweight Contribution (%)</label>
+                          <input type="number" min="0" max="150" step="5" value="${Math.round(App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, stats.mode)) * 100)}" data-ex-bw-factor="${esc(ex.id)}" title="Estimated share of bodyweight handled; reduce for bench dips with foot support" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+                        </div>
+                      ` : ''}
+                      <div>
                         <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Duration (min)</label>
                         <input type="number" min="1" max="180" value="${Math.round(App.toNum(ex.duration, 9))}" data-ex-dur="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
                       </div>
@@ -264,8 +340,8 @@ export function registerGym(App) {
                     <div class="space-y-1.5">
                       <div class="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-muted px-1">
                         <div class="col-span-2">Set</div>
-                        <div class="col-span-4">Weight (kg)</div>
-                        <div class="col-span-3">Reps</div>
+                        <div class="col-span-4">${stats.mode === 'external' ? 'Weight (kg)' : stats.mode === 'assisted' ? 'Assistance (kg)' : 'Added (kg)'}</div>
+                        <div class="col-span-3">${stats.mode === 'timed-hold' ? 'Hold (sec)' : 'Reps'}</div>
                         <div class="col-span-2 text-center">Done</div>
                         <div class="col-span-1"></div>
                       </div>
@@ -276,7 +352,9 @@ export function registerGym(App) {
                             <input type="number" min="0" step="0.5" inputmode="decimal" value="${s.weight}" data-set-wt="${esc(ex.id)}:${si}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
                           </div>
                           <div class="col-span-3">
-                            <input type="number" min="0" inputmode="numeric" value="${s.reps}" data-set-rep="${esc(ex.id)}:${si}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+                            ${stats.mode === 'timed-hold'
+                              ? `<input type="number" min="0" inputmode="numeric" value="${s.holdSeconds || 0}" data-set-hold="${esc(ex.id)}:${si}" aria-label="Set ${si + 1} hold seconds" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />`
+                              : `<input type="number" min="0" inputmode="numeric" value="${s.reps}" data-set-rep="${esc(ex.id)}:${si}" aria-label="Set ${si + 1} reps" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />`}
                           </div>
                           <div class="col-span-2 text-center">
                             <input type="checkbox" ${s.done ? 'checked' : ''} data-set-done="${esc(ex.id)}:${si}" class="w-4 h-4 accent-rose-500 cursor-pointer" />
@@ -340,9 +418,9 @@ export function registerGym(App) {
                     <th class="py-2 pr-3">Date</th>
                     <th class="py-2 pr-3">Exercise</th>
                     <th class="py-2 pr-3">Muscle</th>
-                    <th class="py-2 pr-3">Sets × Reps</th>
-                    <th class="py-2 pr-3">Max kg</th>
-                    <th class="py-2 pr-3">Vol (kg)</th>
+                    <th class="py-2 pr-3">Sets / Work</th>
+                    <th class="py-2 pr-3">Load mode</th>
+                    <th class="py-2 pr-3">Ext kg·reps</th>
                     <th class="py-2 pr-3">Min</th>
                     <th class="py-2">Burn</th>
                   </tr>
@@ -353,9 +431,9 @@ export function registerGym(App) {
                       <td class="py-2 pr-3 text-muted whitespace-nowrap">${esc(r.date.slice(5))}</td>
                       <td class="py-2 pr-3 font-semibold">${esc(r.name)}</td>
                       <td class="py-2 pr-3">${esc(r.muscleGroup)}</td>
-                      <td class="py-2 pr-3">${r.setsCount} × ${r.repsAvg}</td>
-                      <td class="py-2 pr-3">${r.maxWeight}</td>
-                      <td class="py-2 pr-3">${r.volume}</td>
+                      <td class="py-2 pr-3">${r.setsCount} · ${esc(r.work)}</td>
+                      <td class="py-2 pr-3">${esc(r.load)}</td>
+                      <td class="py-2 pr-3">${r.volume} kg</td>
                       <td class="py-2 pr-3">${r.duration}m</td>
                       <td class="py-2 font-semibold text-amber-600 dark:text-amber-400">${r.burn} kcal</td>
                     </tr>
@@ -369,29 +447,39 @@ export function registerGym(App) {
     `;
 
     const updateLiveTotalsDOM = (changedEx) => {
-      let sCnt = 0, vSum = 0, dSum = 0, bSum = 0;
+      let sCnt = 0, vSum = 0, dSum = 0, bSum = 0, bwReps = 0, holdSeconds = 0;
       day.gym.exercises.forEach((ex) => {
         sCnt += (ex.sets || []).length;
-        vSum += (ex.sets || []).reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
+        const stats = getLoadStats(ex);
+        vSum += stats.externalVolume;
+        if (stats.mode === 'bodyweight' || stats.mode === 'assisted') bwReps += stats.reps;
+        holdSeconds += stats.holdSeconds;
         dSum += Math.max(0, App.toNum(ex.duration, 0));
         bSum += Math.max(0, Math.round(App.toNum(ex.caloriesBurned, 0)));
       });
       const elSets = document.getElementById('gym-kpi-sets');
       const elVol = document.getElementById('gym-kpi-vol');
+      const elBwReps = document.getElementById('gym-kpi-bw-reps');
+      const elHold = document.getElementById('gym-kpi-hold');
+      const elBwRepsWrap = document.getElementById('gym-kpi-bw-reps-wrap');
+      const elHoldWrap = document.getElementById('gym-kpi-hold-wrap');
       const elDur = document.getElementById('gym-kpi-dur');
       const elBurn = document.getElementById('gym-kpi-burn');
       if (elSets) elSets.textContent = sCnt;
       if (elVol) elVol.textContent = Math.round(vSum).toLocaleString();
+      if (elBwReps) elBwReps.textContent = bwReps;
+      if (elHold) elHold.textContent = holdSeconds;
+      if (elBwRepsWrap) elBwRepsWrap.classList.toggle('hidden', bwReps === 0);
+      if (elHoldWrap) elHoldWrap.classList.toggle('hidden', holdSeconds === 0);
       if (elDur) elDur.value = Math.round(dSum);
       if (elBurn) elBurn.textContent = bSum;
 
       if (changedEx) {
-        const exVol = (changedEx.sets || []).reduce((s, r) => s + (Number(r.weight) || 0) * (Number(r.reps) || 0), 0);
-        const vLbl = main.querySelector(`[data-ex-vol="${CSS.escape(changedEx.id)}"]`);
+        const summary = main.querySelector(`[data-ex-load-summary="${CSS.escape(changedEx.id)}"]`);
         const dLbl = main.querySelector(`[data-ex-dur-label="${CSS.escape(changedEx.id)}"]`);
         const bLbl = main.querySelector(`[data-ex-burn-label="${CSS.escape(changedEx.id)}"]`);
         const bInp = main.querySelector(`[data-ex-burn="${CSS.escape(changedEx.id)}"]`);
-        if (vLbl) vLbl.textContent = Math.round(exVol);
+        if (summary) summary.textContent = loadSummary(changedEx);
         if (dLbl) dLbl.textContent = Math.round(App.toNum(changedEx.duration, 0));
         if (bLbl) bLbl.textContent = Math.round(App.toNum(changedEx.caloriesBurned, 0));
         if (bInp && document.activeElement !== bInp) bInp.value = Math.round(App.toNum(changedEx.caloriesBurned, 0));
@@ -427,10 +515,13 @@ export function registerGym(App) {
             name: e.name,
             muscleGroup: e.muscleGroup || '',
             category: e.category || '',
+            loadMode: e.loadMode || App.inferExerciseLoadMode(e.name),
+            bodyweightFactor: App.toNum(e.bodyweightFactor, App.defaultBodyweightFactor(e.name, e.loadMode || App.inferExerciseLoadMode(e.name))),
             duration: e.duration || Math.max(4, (e.sets || 3) * 3),
             sets: Array.from({ length: Math.max(1, Math.round(e.sets || 3)) }, () => ({
               weight: Number(e.weight) || 0,
-              reps: Number(e.reps) || 10,
+              reps: (e.loadMode || App.inferExerciseLoadMode(e.name)) === 'timed-hold' ? 0 : Number(e.reps) || 10,
+              holdSeconds: (e.loadMode || App.inferExerciseLoadMode(e.name)) === 'timed-hold' ? Math.max(0, App.toNum(e.holdSeconds, 0)) : undefined,
               done: false,
             })),
           });
@@ -495,6 +586,9 @@ export function registerGym(App) {
               sets: ex.sets?.length || 3,
               reps: ex.sets?.[0]?.reps || 10,
               weight: ex.sets?.[0]?.weight || 0,
+              loadMode: App.getExerciseLoadMode(ex),
+              bodyweightFactor: App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, App.getExerciseLoadMode(ex))),
+              holdSeconds: ex.sets?.[0]?.holdSeconds || 0,
               duration: ex.duration || 9,
               muscleGroup: ex.muscleGroup || '',
               category: ex.category || '',
@@ -518,12 +612,21 @@ export function registerGym(App) {
       const repsVal = Math.max(1, Math.round(App.toNum(document.getElementById('new-ex-reps')?.value, 10)));
       const wtVal = Math.max(0, App.toNum(document.getElementById('new-ex-wt')?.value, 0));
       const duration = Math.max(1, Math.min(180, Math.round(App.toNum(document.getElementById('new-ex-duration')?.value, 9))));
+      const selectedMode = document.getElementById('new-ex-load-mode')?.value || 'auto';
+      const loadMode = selectedMode === 'auto' ? App.inferExerciseLoadMode(name) : selectedMode;
 
       const ex = App.ensureExerciseDefaults({
         id: App.uid('ex'),
         name,
+        loadMode,
+        bodyweightFactor: loadMode === 'external' ? undefined : App.defaultBodyweightFactor(name, loadMode),
         duration,
-        sets: Array.from({ length: setsCount }, () => ({ weight: wtVal, reps: repsVal, done: false })),
+        sets: Array.from({ length: setsCount }, () => ({
+          weight: wtVal,
+          reps: loadMode === 'timed-hold' ? 0 : repsVal,
+          holdSeconds: loadMode === 'timed-hold' ? repsVal : undefined,
+          done: false,
+        })),
       });
       Object.assign(ex, App.calcExerciseBurnMET(ex));
 
@@ -540,6 +643,32 @@ export function registerGym(App) {
     document.getElementById('new-ex-name')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); addManualExercise(); }
     });
+    const updateNewExerciseLoadLabels = () => {
+      const selected = document.getElementById('new-ex-load-mode')?.value || 'auto';
+      const name = document.getElementById('new-ex-name')?.value || '';
+      const mode = selected === 'auto' ? App.inferExerciseLoadMode(name) : selected;
+      const weightInput = document.getElementById('new-ex-wt');
+      const repsInput = document.getElementById('new-ex-reps');
+      if (weightInput) {
+        weightInput.title = mode === 'external' ? 'External weight (kg)' : mode === 'assisted' ? 'Assistance (kg)' : 'Added load (kg)';
+        weightInput.placeholder = mode === 'external' ? 'kg' : mode === 'assisted' ? 'assist' : '+kg';
+      }
+      if (repsInput) {
+        repsInput.title = mode === 'timed-hold' ? 'Hold seconds per set' : 'Reps per set';
+        repsInput.placeholder = mode === 'timed-hold' ? 'sec' : 'Reps';
+        if (mode === 'timed-hold' && Number(repsInput.value) === 10 && !repsInput.dataset.autoHoldDefault) {
+          repsInput.value = '30';
+          repsInput.dataset.autoHoldDefault = 'true';
+        } else if (mode !== 'timed-hold' && repsInput.dataset.autoHoldDefault) {
+          if (Number(repsInput.value) === 30) repsInput.value = '10';
+          delete repsInput.dataset.autoHoldDefault;
+        }
+      }
+    };
+    document.getElementById('new-ex-load-mode')?.addEventListener('change', updateNewExerciseLoadLabels);
+    document.getElementById('new-ex-name')?.addEventListener('input', updateNewExerciseLoadLabels);
+    document.getElementById('new-ex-reps')?.addEventListener('input', (e) => { delete e.target.dataset.autoHoldDefault; });
+    updateNewExerciseLoadLabels();
 
     document.getElementById('btn-expand-all')?.addEventListener('click', () => {
       day.gym.exercises.forEach((ex) => { state._expandedExIds[ex.id] = true; });
@@ -603,6 +732,43 @@ export function registerGym(App) {
       });
     });
 
+    main.querySelectorAll('[data-ex-load-mode]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const ex = day.gym.exercises.find((x) => x.id === sel.dataset.exLoadMode);
+        if (!ex) return;
+        ex.loadMode = sel.value;
+        if (ex.loadMode !== 'external') {
+          ex.bodyweightFactor = App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, ex.loadMode));
+        }
+        if (ex.loadMode === 'timed-hold') {
+          ex.sets.forEach((set) => {
+            set.holdSeconds = Math.max(1, App.toNum(set.holdSeconds, 30) || 30);
+            set.reps = 0;
+          });
+        } else {
+          ex.sets.forEach((set) => {
+            if (!set.reps) set.reps = 10;
+          });
+        }
+        recalcBurnIfAuto(ex);
+        persistDay(dk, day);
+        App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-ex-bw-factor]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const ex = day.gym.exercises.find((x) => x.id === inp.dataset.exBwFactor);
+        if (!ex) return;
+        const percentage = Math.max(0, Math.min(150, App.toNum(inp.value, 0)));
+        ex.bodyweightFactor = percentage / 100;
+        inp.value = percentage;
+        recalcBurnIfAuto(ex);
+        persistDay(dk, day);
+        updateLiveTotalsDOM(ex);
+      });
+    });
+
     main.querySelectorAll('[data-ex-dur]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const ex = day.gym.exercises.find((x) => x.id === inp.dataset.exDur);
@@ -661,6 +827,18 @@ export function registerGym(App) {
       });
     });
 
+    main.querySelectorAll('[data-set-hold]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const [exId, si] = inp.dataset.setHold.split(':');
+        const ex = day.gym.exercises.find((x) => x.id === exId);
+        if (!ex?.sets?.[si]) return;
+        ex.sets[si].holdSeconds = Math.max(0, Math.round(App.toNum(inp.value, 0)));
+        recalcBurnIfAuto(ex);
+        persistDay(dk, day);
+        updateLiveTotalsDOM(ex);
+      });
+    });
+
     main.querySelectorAll('[data-set-done]').forEach((chk) => {
       chk.addEventListener('change', () => {
         const [exId, si] = chk.dataset.setDone.split(':');
@@ -675,8 +853,13 @@ export function registerGym(App) {
       btn.addEventListener('click', () => {
         const ex = day.gym.exercises.find((x) => x.id === btn.dataset.addSet);
         if (!ex) return;
-        const last = ex.sets[ex.sets.length - 1] || { weight: 0, reps: 10 };
-        ex.sets.push({ weight: last.weight, reps: last.reps, done: false });
+        const last = ex.sets[ex.sets.length - 1] || { weight: 0, reps: 10, holdSeconds: 30 };
+        ex.sets.push({
+          weight: last.weight,
+          reps: App.getExerciseLoadMode(ex) === 'timed-hold' ? 0 : last.reps,
+          holdSeconds: App.getExerciseLoadMode(ex) === 'timed-hold' ? (last.holdSeconds || 30) : undefined,
+          done: false,
+        });
         ex.duration = Math.max(1, Math.round(App.toNum(ex.duration, 9)) + 3);
         recalcBurnIfAuto(ex);
         syncSessionDuration(day);
@@ -753,8 +936,8 @@ export function registerGym(App) {
       if (typeof App.downloadSampleExcel === 'function') return App.downloadSampleExcel();
       if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
       const rows = [
-        { Template: 'Push Day', Exercise: 'Incline Chest Press', Sets: 4, Reps: 10, WeightKg: 60, DurationMin: 12, MuscleGroup: 'Chest', Category: 'Compound Push' },
-        { Template: 'Push Day', Exercise: 'Lateral Raise', Sets: 3, Reps: 15, WeightKg: 10, DurationMin: 8, MuscleGroup: 'Shoulders', Category: 'Isolation' },
+        { Template: 'Push Day', Exercise: 'Incline Chest Press', Sets: 4, Reps: 10, WeightKg: 60, DurationMin: 12, LoadType: 'external', MuscleGroup: 'Chest', Category: 'Compound Push' },
+        { Template: 'Push Day', Exercise: 'Bench Dips', Sets: 3, Reps: 12, WeightKg: 0, DurationMin: 9, LoadType: 'bodyweight', BodyweightContribution: 65, MuscleGroup: 'Triceps', Category: 'Compound Push' },
       ];
       const ws = XLSX.utils.json_to_sheet(rows);
       const wb = XLSX.utils.book_new();
@@ -776,15 +959,29 @@ export function registerGym(App) {
         const wb = XLSX.read(buf);
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
         const imported = rows.filter((r) => r.Exercise || r.exercise || r.Name).map((r) => {
+          const name = String(r.Exercise || r.exercise || r.Name).trim();
+          const requestedMode = String(r.LoadType ?? r['Load Type'] ?? '').toLowerCase();
+          const loadMode = ['external', 'bodyweight', 'assisted', 'timed-hold'].includes(requestedMode)
+            ? requestedMode
+            : App.inferExerciseLoadMode(name);
+          const bwPercent = App.toNum(r.BodyweightContribution ?? r['Bodyweight Contribution (%)'], NaN);
+          const reps = Math.round(App.toNum(r.Reps ?? r['Default Reps'] ?? r.reps, 10));
           const ex = App.ensureExerciseDefaults({
             id: App.uid('ex'),
-            name: String(r.Exercise || r.exercise || r.Name).trim(),
+            name,
             muscleGroup: r.MuscleGroup || r['Muscle Group'] || '',
             category: r.Category || r['Exercise Category'] || '',
+            loadMode,
+            bodyweightFactor: loadMode === 'external'
+              ? undefined
+              : Number.isFinite(bwPercent)
+                ? Math.max(0, Math.min(1.5, bwPercent / 100))
+                : App.defaultBodyweightFactor(name, loadMode),
             duration: App.toNum(r.DurationMin ?? r['Default Duration (min)'] ?? r.Duration, 9),
-            sets: Array.from({ length: Math.max(1, Math.round(App.toNum(r.Sets ?? r.sets, 3))) }, () => ({
-              weight: App.toNum(r.WeightKg ?? r.Weight ?? r.weight, 0),
-              reps: Math.round(App.toNum(r.Reps ?? r.reps, 10)),
+            sets: Array.from({ length: Math.max(1, Math.round(App.toNum(r.Sets ?? r['Default Sets'] ?? r.sets, 3))) }, () => ({
+              weight: App.toNum(r.WeightKg ?? r['Default Weight (kg)'] ?? r.Weight ?? r.weight, 0),
+              reps: loadMode === 'timed-hold' ? 0 : reps,
+              holdSeconds: loadMode === 'timed-hold' ? Math.max(0, App.toNum(r.HoldSeconds ?? r['Default Hold (sec)'], 0)) : undefined,
               done: false,
             })),
           });

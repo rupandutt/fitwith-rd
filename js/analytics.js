@@ -49,7 +49,10 @@ export default function registerAnalytics(App) {
         log.gym.exercises.forEach((ex) => {
           App.ensureExerciseDefaults(ex);
           sets += (ex.sets || []).length;
-          volume += (ex.sets || []).reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0);
+          const mode = App.getExerciseLoadMode(ex);
+          if (mode === 'external' || mode === 'bodyweight') {
+            volume += (ex.sets || []).reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0);
+          }
           burn += Number(ex.caloriesBurned) || 0; exDur += Number(ex.duration) || 0;
         });
         return { macros, sets, volume: Math.round(volume), burn: Math.round(burn), duration: Number(log.gym.duration) || exDur, status: log.gym.status || 'unlogged', vitals: log.vitals };
@@ -91,7 +94,10 @@ export default function registerAnalytics(App) {
             const m = ex.muscleGroup, c = ex.category;
             byMuscle[m] ||= { sets: 0, volume: 0, sessions: 0, burn: 0 };
             byMuscle[m].sets += (ex.sets || []).length;
-            byMuscle[m].volume += Math.round((ex.sets || []).reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0));
+            const mode = App.getExerciseLoadMode(ex);
+            if (mode === 'external' || mode === 'bodyweight') {
+              byMuscle[m].volume += Math.round((ex.sets || []).reduce((a, s) => a + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0));
+            }
             byMuscle[m].burn += Number(ex.caloriesBurned) || 0;
             if (!seen.has(m)) { byMuscle[m].sessions++; seen.add(m); }
             byCat[c] = (byCat[c] || 0) + (ex.sets || []).length;
@@ -164,12 +170,12 @@ export default function registerAnalytics(App) {
         const calPct = cur.calDays ? Math.round((cur.avgCal / targets.calories) * 100) : 0;
         bullets.push({ tag: cur.calDays >= 5 && calPct >= 88 && calPct <= 112 ? 'OPTIMAL' : cur.calDays >= 3 ? 'ON_TRACK' : 'ACTION', title: 'Nutrition & Auto-Macros', text: cur.calDays ? `Avg ${cur.avgCal} kcal (${calPct}% of ${targets.calories}) & ${cur.avgPro}g protein across ${cur.calDays}/7 logged days.` : 'No meals logged in this 7-day cycle.' });
         const volDelta = prev.vol > 0 ? Math.round(((cur.vol - prev.vol) / prev.vol) * 100) : null;
-        bullets.push({ tag: cur.gymDone >= 4 ? 'OPTIMAL' : cur.gymDone >= 2 ? 'ON_TRACK' : 'ACTION', title: 'Gym Volume & Telemetry Burn', text: `${cur.gymDone} sessions (${cur.gymRest} rest) · ${cur.vol.toLocaleString()} kg volume${volDelta !== null ? ` (${volDelta >= 0 ? '+' : ''}${volDelta}% WoW)` : ''} · Burn: ${cur.burn.toLocaleString()} kcal total (~${cur.avgBurn} kcal/session, telemetry only).` });
+        bullets.push({ tag: cur.gymDone >= 4 ? 'OPTIMAL' : cur.gymDone >= 2 ? 'ON_TRACK' : 'ACTION', title: 'Gym Volume & Telemetry Burn', text: `${cur.gymDone} sessions (${cur.gymRest} rest) · ${cur.vol.toLocaleString()} kg external volume${volDelta !== null ? ` (${volDelta >= 0 ? '+' : ''}${volDelta}% WoW)` : ''} · Burn: ${cur.burn.toLocaleString()} kcal total (~${cur.avgBurn} kcal/session, telemetry only).` });
         if (cur.prs.length) bullets.push({ tag: 'OPTIMAL', title: 'Weekly Personal Records', text: `${cur.prs.length} new PR${cur.prs.length > 1 ? 's' : ''}: ${cur.prs.slice(0, 3).join(' · ')}.` });
         const { byMuscle } = getRollingMuscleStats(endDateKey, 7);
         const trained = Object.entries(byMuscle).sort((a, b) => b[1].sets - a[1].sets);
         const missed = ['Chest', 'Back', 'Legs', 'Shoulders'].filter((m) => !byMuscle[m]);
-        bullets.push({ tag: trained.length >= 4 && !missed.length ? 'OPTIMAL' : trained.length >= 2 ? 'ON_TRACK' : 'WATCH', title: 'Muscle & Category Balance (7D)', text: trained.length ? `Top focus: ${trained[0][0]} (${trained[0][1].sets} sets, ${trained[0][1].volume.toLocaleString()} kg). ${missed.length ? `Under-trained: ${missed.join(', ')}.` : 'All major muscle groups covered.'}` : 'Log workouts to unlock muscle-group coverage analysis.' });
+        bullets.push({ tag: trained.length >= 4 && !missed.length ? 'OPTIMAL' : trained.length >= 2 ? 'ON_TRACK' : 'WATCH', title: 'Muscle & Category Balance (7D)', text: trained.length ? `Top focus: ${trained[0][0]} (${trained[0][1].sets} sets, ${trained[0][1].volume.toLocaleString()} kg external volume). ${missed.length ? `Under-trained: ${missed.join(', ')}.` : 'All major muscle groups covered.'}` : 'Log workouts to unlock muscle-group coverage analysis.' });
         bullets.push({ tag: cur.avgSleep >= s.sleepGoal * 0.9 && cur.waterHits >= 5 ? 'OPTIMAL' : 'ON_TRACK', title: 'Daily Vitals (Hydration, Steps & Sleep)', text: `Hydration goal met ${cur.waterHits}/7 days · Avg Steps: ${cur.avgSteps.toLocaleString()} · Avg Sleep: ${cur.avgSleep}h (goal ${s.sleepGoal}h).` });
         const directive = missed.length ? `Prioritize ${missed[0]} early next week and hit your ${App.DAYS_OF_WEEK[s.weighInDay ?? 0]} weigh-in.` : cur.avgSleep < s.sleepGoal - 0.5 ? `Protect recovery by nudging average sleep closer to ${s.sleepGoal}h.` : 'Consistency is locked in — keep progressing working weights by 2.5 kg on top sets.';
         bullets.push({ tag: 'ON_TRACK', title: 'Next-Week Directive', text: directive });
