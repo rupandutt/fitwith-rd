@@ -43,8 +43,8 @@ export function registerAI(App) {
   // Ignore Gemini 3 thinking parts (p.thought === true) so JSON parsing never fails
   const extractJsonText = (data) => {
     const parts = data?.candidates?.[0]?.content?.parts || [];
-    const answerParts = parts.filter((p) => !p.thought && typeof p.text === 'string');
-    const txt = (answerParts.length ? answerParts : parts)
+    const answerParts = parts.filter((p) => p?.thought !== true && typeof p.text === 'string');
+    const txt = answerParts
       .map((p) => p.text || '')
       .join('')
       .trim();

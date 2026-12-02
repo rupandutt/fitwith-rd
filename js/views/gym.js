@@ -135,9 +135,12 @@ export function registerGym(App) {
             </div>
             <div class="flex flex-wrap gap-2">
               ${(state.templates || []).map((t) => `
-                <button type="button" data-load-tpl="${esc(t.id)}" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
-                  + ${esc(t.name)} <span class="opacity-70">(${t.exercises?.length || 0})</span>
-                </button>
+                <div class="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <button type="button" data-load-tpl="${esc(t.id)}" class="px-3 py-1.5 hover:bg-brand hover:text-white text-xs font-semibold transition">
+                    + ${esc(t.name)} <span class="opacity-70">(${t.exercises?.length || 0})</span>
+                  </button>
+                  <button type="button" data-delete-tpl="${esc(t.id)}" title="Delete template" aria-label="Delete ${esc(t.name)}" class="px-2 py-1.5 border-l border-slate-200 dark:border-slate-700 text-muted hover:text-rose-500 transition">×</button>
+                </div>
               `).join('')}
             </div>
           </div>
@@ -410,6 +413,33 @@ export function registerGym(App) {
         persistDay(dk, day);
         showToast(`Appended ${appended.length} exercises from "${tpl.name}" to bottom`, 'ok');
         App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-delete-tpl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tplId = btn.dataset.deleteTpl;
+        const tpl = (state.templates || []).find((t) => t.id === tplId);
+        if (!tpl) return;
+        App.openModal('Delete Saved Template?', `
+          <div class="space-y-4">
+            <p class="text-sm text-muted">Delete <strong class="text-ink">${esc(tpl.name)}</strong>? This cannot be undone.</p>
+            <div class="flex gap-2">
+              <button id="btn-cancel-delete-template" type="button" class="flex-1 py-2.5 rounded-xl border border-line text-xs font-semibold">Cancel</button>
+              <button id="btn-confirm-delete-template" type="button" class="flex-1 py-2.5 rounded-xl bg-brand text-white text-xs font-semibold">Delete Template</button>
+            </div>
+          </div>
+        `, () => {
+          document.getElementById('btn-cancel-delete-template')?.addEventListener('click', App.closeModal);
+          document.getElementById('btn-confirm-delete-template')?.addEventListener('click', () => {
+            state.templates = state.templates.filter((t) => t.id !== tplId);
+            App.saveLocal();
+            if (typeof App.removeDoc === 'function') App.removeDoc('templates', tplId);
+            App.closeModal();
+            showToast(`Deleted template "${tpl.name}"`, 'ok');
+            App.renderView();
+          });
+        });
       });
     });
 

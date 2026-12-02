@@ -31,23 +31,40 @@ export default async function handler(req, res) {
   try {
     const { payload } = req.body || {};
     if (!payload) return res.status(400).json({ error: 'Missing payload' });
-    const configuredModel = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
-    const models = [...new Set([configuredModel, 'gemini-3-flash-preview', 'gemini-2.5-flash'])];
-    let last = null;
+    const models = [
+      process.env.GEMINI_MODEL,
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-4-hydrogen',
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash-lite',
+    ].filter(Boolean).filter((model, index, all) => all.indexOf(model) === index);
+    let lastBody = null;
+    let lastStatus = 500;
     for (const model of models) {
       const up = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      last = up;
       if (up.ok) return res.status(up.status).json(await up.json());
       const body = await up.json().catch(() => ({}));
-      const message = body?.error?.message || '';
-      const retryable = up.status === 404 || up.status === 429 || up.status === 503 || /not found|unavailable|unsupported/i.test(message);
-      if (!retryable) return res.status(up.status).json(body);
+      lastStatus = up.status;
+      lastBody = body;
+      const message = body?.error?.message || body?.error || '';
+      const text = typeof message === 'string' ? message : JSON.stringify(message);
+      const modelNotFound =
+        up.status === 404 ||
+        (up.status === 400 && /model.*(not found|does not exist|not available|unsupported)|not found.*model/i.test(text));
+      const overloaded = up.status === 503;
+      if (!modelNotFound && !overloaded) {
+        return res.status(up.status).json(body);
+      }
     }
-    const body = await last.json().catch(() => ({ error: 'Gemini model unavailable' }));
-    return res.status(last.status).json(body);
+    const exactMessage =
+      lastBody?.error?.message ||
+      (typeof lastBody?.error === 'string' ? lastBody.error : null) ||
+      'Gemini model unavailable';
+    return res.status(lastStatus).json({ error: { message: exactMessage } });
   } catch (err) { return res.status(500).json({ error: err.message }); }
 }

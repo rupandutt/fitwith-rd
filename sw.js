@@ -1,4 +1,4 @@
-const CACHE = 'fitwith-rd-v7';
+const CACHE = 'fitwith-rd-v8';
 const ASSETS = [
   '/',
   '/index.html',

@@ -17,13 +17,22 @@ export default function registerBoot(App) {
       };
 
       App.renderView = () => {
+        if (App.state.view === 'workouts') App.state.view = 'gym';
         App.destroyCharts(); App.renderNav();
         const main = document.getElementById('app-main');
-        if (App.state.view === 'overview') App.renderOverview(main);
-        else if (App.state.view === 'nutrition') App.renderNutrition(main);
-        else if (App.state.view === 'gym') App.renderGym(main);
-        else if (App.state.view === 'biometrics') App.renderBiometrics(main);
-        else App.renderSettings(main);
+        const routes = {
+          overview: App.renderOverview,
+          nutrition: App.renderNutrition,
+          gym: App.renderGym,
+          biometrics: App.renderBiometrics,
+          settings: App.renderSettings,
+        };
+        const render = routes[App.state.view];
+        if (typeof render === 'function') render(main);
+        else {
+          App.state.view = 'overview';
+          App.renderOverview(main);
+        }
       };
 
       window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); App.runtime.deferredInstallPrompt = e; });
