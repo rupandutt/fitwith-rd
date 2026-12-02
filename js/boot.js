@@ -35,7 +35,7 @@ export default function registerBoot(App) {
             <li><strong>Private Cloud Sync:</strong> When signed in, records are isolated per user ID via strict Firestore Security Rules.</li>
             <li><strong>AI Processing:</strong> Meal text, food photos, and exercise names are sent only when you press an AI button.</li>
           </ul>
-          <p class="pt-2 border-t border-line">Contact: <a href="mailto:duttard07@gmail.com" class="text-skyc hover:underline">duttard07@gmail.com</a></p>
+          <p class="pt-2 border-t border-line">Contact: <a href="mailto:duttard27@gmail.com" class="text-skyc hover:underline">duttard27@gmail.com</a></p>
         </div>`));
 
       document.getElementById('btn-footer-disclaimer')?.addEventListener('click', () => App.openModal('Health & Fitness Disclaimer', `

@@ -415,26 +415,39 @@ export function registerGym(App) {
 
     document.getElementById('btn-save-template')?.addEventListener('click', () => {
       if (!day.gym.exercises.length) return showToast('Add at least 1 exercise first', 'err');
-      const tplName = prompt('Template name (e.g., Push Day, Pull Day):');
-      if (!tplName || !tplName.trim()) return;
-      const tpl = {
-        id: App.uid('tpl'),
-        name: tplName.trim(),
-        exercises: day.gym.exercises.map((ex) => ({
-          name: ex.name,
-          sets: ex.sets?.length || 3,
-          reps: ex.sets?.[0]?.reps || 10,
-          weight: ex.sets?.[0]?.weight || 0,
-          duration: ex.duration || 9,
-          muscleGroup: ex.muscleGroup || '',
-          category: ex.category || '',
-        })),
-      };
-      state.templates.push(tpl);
-      App.saveLocal();
-      if (typeof App.persistDoc === 'function') App.persistDoc('templates', tpl.id, tpl);
-      showToast(`Saved template "${tpl.name}"`, 'ok');
-      App.renderView();
+      App.openModal('Save Workout Template', `
+        <div class="space-y-3">
+          <label class="block text-xs font-semibold text-muted">Template Name</label>
+          <input id="template-name-input" type="text" maxlength="50" placeholder="e.g., Push Day" class="field-input w-full px-3.5 py-2.5 text-sm" />
+          <button id="btn-confirm-save-template" type="button" class="w-full py-2.5 rounded-xl bg-brand text-white text-xs font-semibold">Save Template</button>
+        </div>
+      `, () => {
+        const input = document.getElementById('template-name-input');
+        input?.focus();
+        document.getElementById('btn-confirm-save-template')?.addEventListener('click', () => {
+          const tplName = input?.value.trim();
+          if (!tplName) return showToast('Enter a template name', 'err');
+          const tpl = {
+            id: App.uid('tpl'),
+            name: tplName,
+            exercises: day.gym.exercises.map((ex) => ({
+              name: ex.name,
+              sets: ex.sets?.length || 3,
+              reps: ex.sets?.[0]?.reps || 10,
+              weight: ex.sets?.[0]?.weight || 0,
+              duration: ex.duration || 9,
+              muscleGroup: ex.muscleGroup || '',
+              category: ex.category || '',
+            })),
+          };
+          state.templates.push(tpl);
+          App.saveLocal();
+          if (typeof App.persistDoc === 'function') App.persistDoc('templates', tpl.id, tpl);
+          App.closeModal();
+          showToast(`Saved template "${tpl.name}"`, 'ok');
+          App.renderView();
+        });
+      });
     });
 
     // Manual exercises insert at TOP (unshift)

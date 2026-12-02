@@ -289,14 +289,41 @@ export function registerAI(App) {
     try {
       const bw = Math.max(40, App.toNum(App.getLatestWeight?.(), App.state?.settings?.startWeight || 75));
       const sets = Array.isArray(ex.sets) ? ex.sets : [];
-      const setSummary = sets.map((s, i) => `Set ${i + 1}: ${s.reps \vert{}\vert{} 0} reps @ ${s.weight || 0} kg`).join(', ');
+      const setSummary = sets.map((s, i) => `Set ${i + 1}: ${Number(s.reps) || 0} reps @ ${Number(s.weight) || 0} kg`).join(', ');
       const totalVol = sets.reduce((sum, s) => sum + (Number(s.reps) || 0) * (Number(s.weight) || 0), 0);
       const duration = Math.max(1, App.toNum(ex.duration, 9));
 
       const prompt = [
         'You are an ACSM-certified exercise physiologist. Calculate realistic calories burned for this single exercise.',
-        `User Body Weight: ${bw} kg.`, `Exercise: "${ex.name}" | Muscle: ${ex.muscleGroup \vert{}\vert{} 'Auto'} \vert{} Duration (including inter-set rest):${duration} min.`,
-        `Logged Sets (${sets.length}):${setSummary || 'None'} | Total Lifted Weight Volume: ${Math.round(totalVol)} kg.`, 'Warm-ups/stretching are low intensity (~2.2-2.8 MET). Isolation (~2.5-3.8 net MET). Upper compounds (~3.5-5.5 net MET). Lower compounds (~4.5-6.8 net MET). Cardio is continuous (~3.8-9.8 MET).', 'Return ONLY valid JSON: {"caloriesBurned": integer, "metUsed": number, "muscleGroup": string, "category": string}', ].join('\n');  const data = await callGemini({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }, }); const parsed = extractJsonText(data); const kcal = Math.max(1, Math.min(1500, Math.round(Number(parsed.caloriesBurned) \vert{}\vert{} fallback.caloriesBurned))); const met = Number(parsed.metUsed) \vert{}\vert{} fallback.metUsed; return { caloriesBurned: kcal, metUsed: Number(met.toFixed(1)), burnSource: 'AI', muscleGroup: App.MUSCLE_GROUPS?.includes(parsed.muscleGroup) ? parsed.muscleGroup : ex.muscleGroup, category: App.EXERCISE_CATEGORIES?.includes(parsed.category) ? parsed.category : ex.category, }; } catch { return fallback; } };  const classifyExerciseAI = async (name) => { const local = classifyExerciseLocal(name); try { const prompt = `Classify "${name}" into one primary muscleGroup from [${(App.MUSCLE_GROUPS \vert{}\vert{} []).join(', ')}] and one category from [${(App.EXERCISE_CATEGORIES || []).join(', ')}]. Return ONLY JSON: {"muscleGroup":"...","category":"..."}`;
+        `User Body Weight: ${bw} kg.`,
+        `Exercise: "${ex.name}" | Muscle: ${ex.muscleGroup || 'Auto'} | Duration (including inter-set rest): ${duration} min.`,
+        `Logged Sets (${sets.length}): ${setSummary || 'None'} | Total Lifted Weight Volume: ${Math.round(totalVol)} kg.`,
+        'Use the user bodyweight, active lifting time versus rest time, and mechanical work per ton lifted. Warm-ups/stretching: 2.2-2.8 MET. Isolation: 4.3 active / 1.6 rest MET. Core: 4.5 active / 1.7 rest MET. Upper compounds: 6.2 active / 2.1 rest MET. Lower compounds: 7.5 active / 2.4 rest MET. Cardio: 3.8-9.8 MET.',
+        'Return ONLY valid JSON: {"caloriesBurned": integer, "metUsed": number, "muscleGroup": string, "category": string}',
+      ].join('\n');
+      const data = await callGemini({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+      });
+      const parsed = extractJsonText(data);
+      const kcal = Math.max(1, Math.min(1500, Math.round(Number(parsed.caloriesBurned) || fallback.caloriesBurned)));
+      const met = Number(parsed.metUsed) || fallback.metUsed;
+      return {
+        caloriesBurned: kcal,
+        metUsed: Number(met.toFixed(1)),
+        burnSource: 'AI',
+        muscleGroup: App.MUSCLE_GROUPS?.includes(parsed.muscleGroup) ? parsed.muscleGroup : ex.muscleGroup,
+        category: App.EXERCISE_CATEGORIES?.includes(parsed.category) ? parsed.category : ex.category,
+      };
+    } catch {
+      return fallback;
+    }
+  };
+
+  const classifyExerciseAI = async (name) => {
+    const local = classifyExerciseLocal(name);
+    try {
+      const prompt = `Classify "${name}" into one primary muscleGroup from [${(App.MUSCLE_GROUPS || []).join(', ')}] and one category from [${(App.EXERCISE_CATEGORIES || []).join(', ')}]. Return ONLY JSON: {"muscleGroup":"...","category":"..."}`;
       const data = await callGemini({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
