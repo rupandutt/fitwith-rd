@@ -76,7 +76,7 @@ export function registerNutrition(App) {
           </div>
         </div>
 
-        <!-- AI Food Vision Scanner (Universal Mobile + Desktop) -->
+        <!-- AI Food Vision Scanner (Direct-Tap Native Inputs — Works on iOS, Android & Desktop) -->
         <div class="soft-card p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -85,26 +85,25 @@ export function registerNutrition(App) {
             </div>
             <div class="flex flex-wrap items-center gap-2">
               ${mobile
-                ? `<label for="food-camera-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm active:scale-95 transition">
+                ? `<label class="relative overflow-hidden cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm active:scale-95 transition">
                      <span>📷</span><span>Live Camera</span>
+                     <input id="food-camera-input" type="file" accept="image/*" capture="environment" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;" />
                    </label>`
                 : `<button id="btn-desktop-camera" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">
                      <span>📷</span><span>Live Camera</span>
                    </button>`
               }
-              <label for="food-upload-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition">
+              <label class="relative overflow-hidden cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition">
                 <span>🖼️</span><span>Upload Photo</span>
+                <input id="food-upload-input" type="file" accept="image/*" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;" />
               </label>
-              <!-- Visually hidden native inputs (never display:none so iOS Safari & Android PWAs never block them) -->
-              <input id="food-camera-input" type="file" accept="image/*" capture="environment" class="sr-only" />
-              <input id="food-upload-input" type="file" accept="image/*" class="sr-only" />
             </div>
           </div>
           <div id="vision-preview-box" class="hidden flex items-center gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
             <img id="vision-preview-img" alt="Meal preview" class="w-16 h-16 rounded-lg object-cover shrink-0 border border-black/10" />
             <div class="min-w-0 flex-1">
               <div id="vision-status-title" class="text-xs font-semibold">Analyzing meal...</div>
-              <div id="vision-status-sub" class="text-[11px] text-muted truncate">Compressing photo for Gemini Vision</div>
+              <div id="vision-status-sub" class="text-[11px] text-muted break-words">Compressing photo for Gemini Vision</div>
             </div>
           </div>
         </div>
@@ -199,18 +198,16 @@ export function registerNutrition(App) {
       </div>
     `;
 
-    // --- Shared Food Image Processor (Used by Mobile Camera, Desktop Webcam, and Photo Upload) ---
     const processFoodImage = async (base64, mimeType, previewUrl, sizeKb) => {
       const box = document.getElementById('vision-preview-box');
       const img = document.getElementById('vision-preview-img');
       const title = document.getElementById('vision-status-title');
       const sub = document.getElementById('vision-status-sub');
-      if (box && img) {
-        box.classList.remove('hidden');
-        img.src = previewUrl;
-        title.textContent = 'Scanning meal with Gemini Vision...';
-        sub.textContent = `Optimized photo (${sizeKb} KB JPEG) sent securely`;
-      }
+      if (box) box.classList.remove('hidden');
+      if (img && previewUrl) img.src = previewUrl;
+      if (title) title.textContent = 'Scanning meal with Gemini Vision...';
+      if (sub) sub.textContent = `Sending optimized photo (${sizeKb} KB · ${mimeType})`;
+
       try {
         const res = await App.analyzeFoodImageAI(base64, mimeType);
         document.getElementById('meal-name').value = res.name;
@@ -222,13 +219,13 @@ export function registerNutrition(App) {
           title.textContent = `Detected: ${res.name}`;
           sub.textContent = `${res.calories} kcal · P ${res.protein}g · C ${res.carbs}g · F ${res.fat}g — Review & tap "+ Log Meal"`;
         }
-        showToast('Food Vision scan complete! Review & click + Log Meal', 'ok');
+        showToast('Food Vision scan complete! Tap + Log Meal', 'ok');
       } catch (err) {
-        const code = err?.message || '';
-        let msg = 'Food Vision scan failed — check connection or enter manually';
+        const code = err?.message || 'Unknown error';
+        let msg = code;
         if (code === 'AUTH_REQUIRED') msg = 'Sign In under Settings first to use AI Food Vision';
         else if (code === 'RATE_LIMIT') msg = 'Daily AI limit reached — enter macros manually';
-        else if (code === 'IMAGE_TOO_LARGE') msg = 'Photo was too large — try cropping or taking another shot';
+        else if (code === 'IMAGE_TOO_LARGE') msg = 'Photo too large (>3.8 MB) — crop or retake closer';
         if (title && sub) {
           title.textContent = 'Scan could not complete';
           sub.textContent = msg;
@@ -246,12 +243,17 @@ export function registerNutrition(App) {
       const sub = document.getElementById('vision-status-sub');
       if (box) box.classList.remove('hidden');
       if (title) title.textContent = 'Preparing photo...';
-      if (sub) sub.textContent = 'Resizing & compressing for fast upload';
+      if (sub) sub.textContent = `${file.name || 'Camera photo'} (${Math.round((file.size || 0) / 1024)} KB)`;
       try {
-        const compressed = await App.compressImageFile(file, 1024, 0.78);
+        const compressed = await App.compressImageFile(file, 1024, 0.76);
         await processFoodImage(compressed.base64, compressed.mimeType, compressed.previewUrl, compressed.sizeKb);
       } catch (err) {
-        showToast(err?.message || 'Could not process selected photo', 'err');
+        const msg = err?.message === 'IMAGE_TOO_LARGE'
+          ? 'Photo is too large — try a lower resolution shot'
+          : (err?.message || 'Could not process selected photo');
+        if (title) title.textContent = 'Photo could not be processed';
+        if (sub) sub.textContent = msg;
+        showToast(msg, 'err');
       } finally {
         input.value = '';
       }
@@ -260,10 +262,10 @@ export function registerNutrition(App) {
     document.getElementById('food-camera-input')?.addEventListener('change', handleFileInput);
     document.getElementById('food-upload-input')?.addEventListener('change', handleFileInput);
 
-    // --- Desktop Live Webcam Modal (with clean stream teardown & upload fallback) ---
+    // Desktop Live Webcam Modal
     document.getElementById('btn-desktop-camera')?.addEventListener('click', async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        document.getElementById('food-camera-input')?.click();
+        document.getElementById('food-upload-input')?.click();
         return;
       }
       let stream = null;
@@ -281,7 +283,7 @@ export function registerNutrition(App) {
             <div id="cam-live-msg" class="absolute text-xs text-white/80">Starting camera...</div>
           </div>
           <div class="flex flex-wrap justify-between items-center gap-2">
-            <label for="food-upload-input" id="btn-cam-fallback-upload" class="cursor-pointer text-xs font-semibold text-muted hover:text-brand">Upload photo instead</label>
+            <button id="btn-cam-fallback-upload" type="button" class="text-xs font-semibold text-muted hover:text-brand">Upload photo instead</button>
             <div class="flex gap-2">
               <button id="btn-cam-cancel" type="button" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold">Cancel</button>
               <button id="btn-cam-capture" type="button" class="px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Capture & Scan</button>
@@ -304,23 +306,24 @@ export function registerNutrition(App) {
       } catch {
         stopStream();
         const msg = document.getElementById('cam-live-msg');
-        if (msg) msg.textContent = 'Camera permission denied or unavailable. Click "Upload photo instead" below.';
+        if (msg) msg.textContent = 'Camera unavailable. Click "Upload photo instead" below.';
       }
 
       document.getElementById('btn-cam-cancel')?.addEventListener('click', () => { stopStream(); App.closeModal(); });
-      document.getElementById('btn-cam-fallback-upload')?.addEventListener('click', () => { stopStream(); App.closeModal(); });
+      document.getElementById('btn-cam-fallback-upload')?.addEventListener('click', () => {
+        stopStream();
+        App.closeModal();
+        document.getElementById('food-upload-input')?.click();
+      });
       document.getElementById('btn-cam-capture')?.addEventListener('click', async () => {
         const video = document.getElementById('cam-live-video');
-        if (!video || !video.videoWidth) {
-          showToast('Camera is not ready yet', 'err');
-          return;
-        }
+        if (!video || !video.videoWidth) return showToast('Camera is not ready yet', 'err');
         const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight));
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(video.videoWidth * scale);
         canvas.height = Math.round(video.videoHeight * scale);
         canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.76);
         const base64 = dataUrl.split(',')[1] || '';
         const sizeKb = Math.round((base64.length * 3) / 4 / 1024);
         stopStream();
@@ -329,7 +332,7 @@ export function registerNutrition(App) {
       });
     });
 
-    // --- Text Meal AI Auto-Calc ---
+    // Text Meal AI Auto-Calc
     document.getElementById('btn-ai-macros')?.addEventListener('click', async (e) => {
       const name = document.getElementById('meal-name')?.value.trim();
       if (!name) return showToast('Enter a meal description first', 'err');
@@ -344,10 +347,9 @@ export function registerNutrition(App) {
       btn.disabled = false;
       btn.textContent = '✨ Auto-Calc [AI]';
       if (res.source === 'AI') showToast('Macros calculated by Gemini AI', 'ok');
-      else showToast(res.error === 'AUTH_REQUIRED' ? 'Used local estimate (Sign In for Gemini AI)' : 'Used offline macro estimate', 'ok');
+      else showToast(res.error === 'AUTH_REQUIRED' ? 'Used local estimate (Sign In for Gemini AI)' : `Local estimate (${res.error || 'offline'})`, 'ok');
     });
 
-    // --- Add Meal ---
     document.getElementById('btn-add-meal')?.addEventListener('click', () => {
       const name = document.getElementById('meal-name')?.value.trim();
       if (!name) return showToast('Enter a meal name', 'err');
@@ -366,7 +368,6 @@ export function registerNutrition(App) {
       App.renderView();
     });
 
-    // --- Save Favorite ---
     document.getElementById('btn-save-fav')?.addEventListener('click', () => {
       const name = document.getElementById('meal-name')?.value.trim();
       if (!name) return showToast('Enter a meal name first', 'err');
@@ -386,7 +387,6 @@ export function registerNutrition(App) {
       App.renderView();
     });
 
-    // --- 1-Tap Favorite Log & Delete ---
     main.querySelectorAll('[data-fav-add]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const fav = state.favorites.find((f) => f.id === btn.dataset.favAdd);
@@ -408,7 +408,6 @@ export function registerNutrition(App) {
       });
     });
 
-    // --- Delete Meal ---
     main.querySelectorAll('[data-meal-del]').forEach((btn) => {
       btn.addEventListener('click', () => {
         day.meals = day.meals.filter((m) => m.id !== btn.dataset.mealDel);
