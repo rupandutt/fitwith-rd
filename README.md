@@ -6,9 +6,9 @@ A minimalist, offline-ready **Progressive Web App (PWA)** for tracking nutrition
 
 ## Core Features
 
-### Nutrition & AI Food Vision
+### Nutrition & Meal Photo AI
 - **Goal-Based Nutrition Targets:** Suggests adult calorie and macro targets using age, sex, weight, height, activity level, and one of three weight-loss goals; suggested values remain editable.
-- **AI Macro Estimator & Camera Vision:** Type any meal for instant macro calculation or scan a plate directly with your camera via Gemini Flash (with offline fallback).
+- **AI Macro Estimator & Meal Photos:** Type a meal or attach a gallery/live-camera photo, then use Auto-Calc AI to fill the meal description and estimated macros.
 - **Meal Notes & Photos:** Add optional preparation details and a compressed photo attachment to any logged meal.
 - **1-Tap Favorites:** Save frequently eaten meals for frictionless daily logging.
 
@@ -66,7 +66,7 @@ fitwith-rd/
     ├── main.js             # ES module bootstrapper
     └── views/
         ├── overview.js     # KPIs, vitals, charts & Weekly Debrief
-        ├── nutrition.js    # Meal logger, favorites & Food Vision camera
+        ├── nutrition.js    # Meal logger, favorites & photo-based AI macro estimates
         ├── gym.js          # Exercise cards, PRs, burn & 7-day log
         ├── biometrics.js   # Weekly weigh-ins & long-term muscle volume
         └── settings.js     # Macro config, Account Sync & data controls
