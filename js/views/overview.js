@@ -2,9 +2,9 @@ export default function registerOverview(App) {
       App.renderOverview = (main) => {
         const { state, charts, esc, shiftDateKey, syncDateInput, renderView, persistDoc, getDayLog, isDark, MUSCLE_COLORS } = App;
         const dk = state.selectedDate, s = state.settings, t = App.calcAutoTargets(), d = App.getDaySummary(dk);
-        const curW = App.getLatestWeight(), totalToGo = Math.abs(s.startWeight - s.targetWeight) || 1;
+        const curW = App.getLatestWeight(), totalToGo = Math.abs(s.startWeight - t.targetWeight) || 1;
         const wPct = Math.round((Math.max(0, Math.min(totalToGo, Math.abs(s.startWeight - curW))) / totalToGo) * 100);
-        const remW = Math.abs(curW - s.targetWeight).toFixed(1);
+        const remW = Math.abs(curW - t.targetWeight).toFixed(1);
         const wiStatus = App.getWeeklyWeighInStatus(), comp = App.getDailyCompliance(dk), streak = App.getGymStreak();
         const { byMuscle, byCat } = App.getRollingMuscleStats(dk, 7);
         const debrief = App.computeWeeklyDebrief(shiftDateKey(dk, state.debriefOffset * 7));
@@ -24,7 +24,7 @@ export default function registerOverview(App) {
                   <div class="text-xs font-semibold text-muted uppercase tracking-wider">Target Weight</div>
                   <div class="flex items-baseline gap-2 mt-1">
                     <span class="font-display font-extrabold text-3xl text-ink font-mono">${curW.toFixed(1)}</span>
-                    <span class="text-xs text-muted">kg → <strong class="text-ink">${s.targetWeight} kg</strong></span>
+                    <span class="text-xs text-muted">kg → <strong class="text-ink">${t.targetWeight} kg</strong></span>
                   </div>
                 </div>
                 <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-brand/10 text-brand">${t.phase}</span>
@@ -91,7 +91,7 @@ export default function registerOverview(App) {
               </div>
             </div>
             <div class="soft-card p-5 lg:col-span-7 space-y-3">
-              <div class="flex items-center justify-between"><div><h2 class="font-display font-bold text-sm text-ink">Weight Trend Analysis</h2><p class="text-xs text-muted">Weekly weigh-ins vs target (${s.targetWeight} kg)</p></div><button id="btn-go-bio" class="text-xs font-semibold text-brand hover:underline">Log Weigh-In →</button></div>
+              <div class="flex items-center justify-between"><div><h2 class="font-display font-bold text-sm text-ink">Weight Trend Analysis</h2><p class="text-xs text-muted">Weekly weigh-ins vs target (${t.targetWeight} kg)</p></div><button id="btn-go-bio" class="text-xs font-semibold text-brand hover:underline">Log Weigh-In →</button></div>
               <div class="h-48"><canvas id="chart-overview-weight"></canvas></div>
             </div>
           </div>
@@ -146,8 +146,15 @@ export default function registerOverview(App) {
         document.getElementById('btn-debrief-next')?.addEventListener('click', () => { state.debriefOffset = Math.min(0, state.debriefOffset + 1); renderView(); });
         document.getElementById('btn-apply-adaptive')?.addEventListener('click', async () => {
           if (!debrief.adaptive) return;
-          state.settings.dailyCalories = Math.max(1200, Number(state.settings.dailyCalories) + debrief.adaptive.deltaKcal);
+          const nextCalories = Math.max(1, t.calories + debrief.adaptive.deltaKcal);
+          const preset = App.MACRO_PRESETS[state.settings.macroPreset] || App.MACRO_PRESETS.balanced;
+          state.settings.dailyCalories = nextCalories;
           state.settings.dailyCaloriesManual = true;
+          state.settings.manualMacros = {
+            protein: Math.round((nextCalories * preset.proteinPct / 100) / 4),
+            carbs: Math.round((nextCalories * preset.carbsPct / 100) / 4),
+            fat: Math.round((nextCalories * preset.fatPct / 100) / 9),
+          };
           await persistDoc('settings', 'main', state.settings);
           App.showToast(`Daily calories updated to ${state.settings.dailyCalories} kcal & macros recalculated`, 'ok'); renderView();
         });
@@ -172,7 +179,7 @@ export default function registerOverview(App) {
         const wKeys = Object.keys(state.weights).sort().slice(-16);
         charts.ow = new Chart(document.getElementById('chart-overview-weight'), {
           type: 'line',
-          data: { labels: wKeys.length ? wKeys.map((k) => k.slice(5)) : ['Start'], datasets: [{ label: 'Weight (kg)', data: wKeys.length ? wKeys.map((k) => state.weights[k].weight) : [s.startWeight], borderColor: '#F43F5E', backgroundColor: 'rgba(244,63,94,0.1)', fill: true, tension: 0.35, pointRadius: 4 }, { label: 'Target', data: (wKeys.length ? wKeys : ['Start']).map(() => s.targetWeight), borderColor: '#10B981', borderDash: [5, 5], pointRadius: 0 }] },
+          data: { labels: wKeys.length ? wKeys.map((k) => k.slice(5)) : ['Start'], datasets: [{ label: 'Weight (kg)', data: wKeys.length ? wKeys.map((k) => state.weights[k].weight) : [s.startWeight], borderColor: '#F43F5E', backgroundColor: 'rgba(244,63,94,0.1)', fill: true, tension: 0.35, pointRadius: 4 }, { label: 'Target', data: (wKeys.length ? wKeys : ['Start']).map(() => t.targetWeight), borderColor: '#10B981', borderDash: [5, 5], pointRadius: 0 }] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor, boxWidth: 10 } } }, scales: { y: { grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
         });
 

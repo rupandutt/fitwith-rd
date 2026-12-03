@@ -1,7 +1,8 @@
 export default function registerBiometrics(App) {
       App.renderBiometrics = (main) => {
         const { state, charts, shiftDateKey, persistDoc, removeDoc, showToast, renderView, isDark, DAYS_OF_WEEK, MUSCLE_COLORS } = App;
-        const dk = state.selectedDate, s = state.settings, wi = App.getWeeklyWeighInStatus();
+        const dk = state.selectedDate, s = state.settings, targets = App.calcAutoTargets(), wi = App.getWeeklyWeighInStatus();
+        const targetWeight = targets.targetWeight;
         const sortedW = Object.keys(state.weights).sort().reverse();
         const latestWeight = App.getLatestWeight();
         const latestWeightDate = sortedW[0] || 'No weigh-in';
@@ -16,8 +17,8 @@ export default function registerBiometrics(App) {
         main.innerHTML = `
           <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3" aria-label="Weight and BMI summary">
             <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Latest Weight</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="latest">${latestWeight.toFixed(1)} kg</div><div class="text-[10px] text-muted">${latestWeightDate}</div></div>
-            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Target Weight</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="target">${Number(s.targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">Goal</div></div>
-            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">To Target</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="to-target">${Math.abs(latestWeight - s.targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">${latestWeight >= s.targetWeight ? 'remaining' : 'below target'}</div></div>
+            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Target Weight</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="target">${Number(targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">Goal</div></div>
+            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">To Target</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="to-target">${Math.abs(latestWeight - targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">${latestWeight >= targetWeight ? 'remaining' : 'below target'}</div></div>
             <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Change</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="change">${weeklyChange === null ? '—' : `${weeklyChange > 0 ? '+' : ''}${weeklyChange.toFixed(1)} kg`}</div><div class="text-[10px] text-muted">vs previous entry</div></div>
             <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">BMI</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="bmi">${bmi === null ? '—' : `${bmi.toFixed(1)} kg/m2`}</div><div class="text-[10px] text-muted">${bmi === null ? 'Set height in Settings' : bmiSource}</div></div>
           </div>
@@ -96,10 +97,10 @@ export default function registerBiometrics(App) {
           data: { labels: weekLabels, datasets: mList.length ? mList.map((m) => ({ label: m, data: weekBuckets.map((b) => b[m]?.volume || 0), backgroundColor: MUSCLE_COLORS[m] || '#64748B', borderRadius: 4 })) : [{ label: 'Volume', data: weekLabels.map(() => 0), backgroundColor: '#CBD5E1' }] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor, boxWidth: 10 } } }, scales: { x: { stacked: true, grid: { display: false }, ticks: { color: tickColor } }, y: { stacked: true, grid: { color: gridColor }, ticks: { color: tickColor } } } },
         });
-        const t = App.calcAutoTargets(), calKeys = Array.from({ length: 14 }, (_, i) => shiftDateKey(dk, -(13 - i)));
+        const calKeys = Array.from({ length: 14 }, (_, i) => shiftDateKey(dk, -(13 - i)));
         charts.bc = new Chart(document.getElementById('chart-bio-cal'), {
           type: 'bar',
-          data: { labels: calKeys.map((k) => k.slice(5)), datasets: [{ label: 'Consumed', data: calKeys.map((k) => App.getDaySummary(k).macros.calories), backgroundColor: '#0EA5E9', borderRadius: 5 }, { label: 'Target', type: 'line', data: calKeys.map(() => t.calories), borderColor: '#F43F5E', borderDash: [5, 5], pointRadius: 0 }] },
+          data: { labels: calKeys.map((k) => k.slice(5)), datasets: [{ label: 'Consumed', data: calKeys.map((k) => App.getDaySummary(k).macros.calories), backgroundColor: '#0EA5E9', borderRadius: 5 }, { label: 'Target', type: 'line', data: calKeys.map(() => targets.calories), borderColor: '#F43F5E', borderDash: [5, 5], pointRadius: 0 }] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor, boxWidth: 10 } } }, scales: { y: { grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
         });
       };

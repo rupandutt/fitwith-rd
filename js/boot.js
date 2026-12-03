@@ -8,6 +8,14 @@ export default function registerBoot(App) {
       ];
 
       App.renderNav = () => {
+        const requiresPlanSetup = !App.state.settings.profileCompleted || !App.isCalorieProfileComplete(App.state.settings);
+        if (requiresPlanSetup) {
+          document.getElementById('desktop-nav').innerHTML = '';
+          document.getElementById('mobile-nav').innerHTML = '';
+          document.getElementById('page-title').textContent = 'Personal Plan Setup';
+          document.getElementById('page-subtitle').textContent = 'Complete your calorie and macro plan to continue';
+          return;
+        }
         document.getElementById('desktop-nav').innerHTML = NAV_ITEMS.map((n) => `<button data-nav="${n.id}" class="nav-pill w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-muted hover:text-ink hover:bg-subtle transition ${App.state.view === n.id ? 'active' : ''}"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${n.icon}</svg><span>${n.label}</span></button>`).join('');
         document.getElementById('mobile-nav').innerHTML = NAV_ITEMS.map((n) => `<button data-nav="${n.id}" class="mobile-tab flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium text-muted ${App.state.view === n.id ? 'active' : ''}"><svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${n.icon}</svg><span>${n.label}</span></button>`).join('');
         document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => { App.state.view = b.dataset.nav; App.renderView(); }));
@@ -41,6 +49,11 @@ export default function registerBoot(App) {
         }
         hasDeferredViewRender = false;
         App.destroyCharts(); App.renderNav();
+        if (!App.state.settings.profileCompleted || !App.isCalorieProfileComplete(App.state.settings)) {
+          App.state.view = 'settings';
+          App.renderPlanOnboarding(main);
+          return;
+        }
         const routes = {
           overview: App.renderOverview,
           nutrition: App.renderNutrition,

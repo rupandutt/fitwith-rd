@@ -163,7 +163,7 @@ export default function registerAnalytics(App) {
               if (delta < 0.1 && cur.calDays >= 4) adaptive = { deltaKcal: 150, reason: `2-week lean bulk stalled (${delta >= 0 ? '+' : ''}${delta} kg). Adding 150 kcal supports steady lean gain.` };
             } else tag = Math.abs(delta) <= 0.25 ? 'OPTIMAL' : 'WATCH';
           }
-          bullets.push({ tag, title: 'Weekly Weigh-In Trajectory', text: `Weekly average ${cur.avgWeight} kg${delta !== null ? ` (${delta >= 0 ? '+' : ''}${delta} kg vs prior week)` : ''} · Target ${s.targetWeight} kg (${targets.phase}).` });
+          bullets.push({ tag, title: 'Weekly Weigh-In Trajectory', text: `Weekly average ${cur.avgWeight} kg${delta !== null ? ` (${delta >= 0 ? '+' : ''}${delta} kg vs prior week)` : ''} · Target ${targets.targetWeight} kg (${targets.phase}).` });
         } else {
           bullets.push({ tag: 'WATCH', title: 'Weekly Weigh-In Missing', text: `No weigh-in logged this week. Scheduled check-in day: ${App.DAYS_OF_WEEK[s.weighInDay ?? 0]}.` });
         }

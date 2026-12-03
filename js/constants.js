@@ -6,19 +6,39 @@ export default function registerConstants(App) {
       const MUSCLE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Legs', 'Core', 'Cardio', 'Full Body'];
       const EXERCISE_CATEGORIES = ['Compound Push', 'Compound Pull', 'Lower Body', 'Isolation', 'Core / Stability', 'Cardio / Conditioning'];
       const MEAL_CATS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Pre/Post Workout'];
-      const GOAL_PROFILES = {
-        fat_loss_muscle: { label: 'Losing weight from muscle & fat', info: 'Calorie Deficit', proteinMultiplier: 1.2 },
-        fat_loss_high_protein: { label: 'Losing more fat and less from muscle', info: 'Calorie Deficit + High Protein Diet', proteinMultiplier: 1.6 },
-        fat_loss_muscle_building: { label: 'Losing fat and building muscle', info: 'Calorie Deficit + High Protein Diet + Lifting Weights', proteinMultiplier: 1.6 },
+      const ACTIVITY_LEVELS = {
+        bmr: { label: 'Basal Metabolic Rate (BMR)', multiplier: 1.0 },
+        sedentary: { label: 'Sedentary: little or no exercise', multiplier: 1.2 },
+        light: { label: 'Light: exercise 1-3 times/week', multiplier: 1.375 },
+        moderate: { label: 'Moderate: exercise 4-5 times/week', multiplier: 1.465 },
+        active: { label: 'Active: daily exercise or intense exercise 3-4 times/week', multiplier: 1.55 },
+        very_active: { label: 'Very Active: intense exercise 6-7 times/week', multiplier: 1.725 },
+        extra_active: { label: 'Extra Active: very intense exercise daily, or physical job', multiplier: 1.9 },
+      };
+      const CALORIE_GOALS = {
+        maintain: { label: 'Maintain weight', rateKgPerWeek: 0, adjustment: 0, phase: 'MAINTENANCE' },
+        mild_loss: { label: 'Mild weight loss', rateKgPerWeek: 0.25, adjustment: -250, phase: 'CUT' },
+        weight_loss: { label: 'Weight loss', rateKgPerWeek: 0.5, adjustment: -500, phase: 'CUT' },
+        extreme_loss: { label: 'Extreme weight loss', rateKgPerWeek: 1, adjustment: -1000, phase: 'CUT' },
+        mild_gain: { label: 'Mild weight gain', rateKgPerWeek: 0.25, adjustment: 250, phase: 'BULK' },
+        weight_gain: { label: 'Weight gain', rateKgPerWeek: 0.5, adjustment: 500, phase: 'BULK' },
+        fast_gain: { label: 'Fast weight gain', rateKgPerWeek: 1, adjustment: 1000, phase: 'BULK' },
+      };
+      const MACRO_PRESETS = {
+        balanced: { label: 'Balanced', proteinPct: 25, carbsPct: 50, fatPct: 25 },
+        high_protein: { label: 'High Protein', proteinPct: 35, carbsPct: 40, fatPct: 25 },
+        low_carb: { label: 'Low Carb', proteinPct: 35, carbsPct: 25, fatPct: 40 },
+        low_fat: { label: 'Low Fat', proteinPct: 30, carbsPct: 55, fatPct: 15 },
       };
       const MUSCLE_COLORS = {
         Chest: '#F43F5E', Back: '#0EA5E9', Shoulders: '#F59E0B', Biceps: '#8B5CF6',
         Triceps: '#EC4899', Legs: '#10B981', Core: '#14B8A6', Cardio: '#EF4444', 'Full Body': '#6366F1',
       };
       const DEFAULT_SETTINGS = {
+        profileCompleted: false,
         startWeight: 82.0, targetWeight: 74.0, dailyCalories: 2100,
-        heightCm: null, age: null, sex: 'unspecified', activityLevel: 'moderate',
-        goalProfile: 'fat_loss_muscle', targetWeightManual: false, dailyCaloriesManual: false,
+        heightCm: null, age: null, sex: null, activityLevel: 'moderate',
+        calorieGoal: null, macroPreset: 'balanced', targetWeightManual: false, dailyCaloriesManual: false,
         manualMacros: { protein: null, carbs: null, fat: null },
         weighInDay: 0, waterBottleMl: 750, waterGoalBottles: 4, stepsGoal: 9000, sleepGoal: 7.5,
         modules: { water: true, steps: true, sleep: true }, theme: 'light',
@@ -53,6 +73,7 @@ export default function registerConstants(App) {
       ];
       Object.assign(App, {
         STORAGE_KEY, DEPLOY_CFG, APP_ID, DAYS_OF_WEEK, MUSCLE_GROUPS, EXERCISE_CATEGORIES,
-        MEAL_CATS, GOAL_PROFILES, MUSCLE_COLORS, DEFAULT_SETTINGS, DEFAULT_TEMPLATES, DEFAULT_FAVORITES,
+        MEAL_CATS, ACTIVITY_LEVELS, CALORIE_GOALS, MACRO_PRESETS, MUSCLE_COLORS,
+        DEFAULT_SETTINGS, DEFAULT_TEMPLATES, DEFAULT_FAVORITES,
       });
     }
