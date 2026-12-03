@@ -16,10 +16,31 @@ export default function registerBoot(App) {
         document.getElementById('page-subtitle').textContent = cur.sub;
       };
 
+      let hasDeferredViewRender = false;
+      const focusedFormFieldInMain = () => {
+        const main = document.getElementById('app-main');
+        const active = document.activeElement;
+        return Boolean(main && main.contains(active) && active.matches('input:not([type="file"]), textarea, select'));
+      };
+      const flushDeferredViewRender = () => {
+        if (!hasDeferredViewRender) return;
+        const active = document.activeElement;
+        const main = document.getElementById('app-main');
+        if (main?.contains(active) || active?.matches('a, button, input, textarea, select, [tabindex]:not([tabindex="-1"])')) return;
+        hasDeferredViewRender = false;
+        App.renderView();
+      };
+      document.addEventListener('focusout', () => window.setTimeout(flushDeferredViewRender, 0));
+
       App.renderView = () => {
         if (App.state.view === 'workouts') App.state.view = 'gym';
-        App.destroyCharts(); App.renderNav();
         const main = document.getElementById('app-main');
+        if (focusedFormFieldInMain()) {
+          hasDeferredViewRender = true;
+          return;
+        }
+        hasDeferredViewRender = false;
+        App.destroyCharts(); App.renderNav();
         const routes = {
           overview: App.renderOverview,
           nutrition: App.renderNutrition,

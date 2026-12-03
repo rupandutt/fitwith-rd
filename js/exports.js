@@ -8,33 +8,38 @@ export default function registerExports(App) {
 
       const downloadExerciseImportTemplate = () => {
         if (typeof XLSX === 'undefined') return App.showToast('Excel engine loading...', 'err');
-        const headers = ['Exercise', 'Set', 'Reps', 'Weight (kg)'];
+        const headers = ['Exercise', 'Set', 'Reps', 'Weight (kg)', 'Duration (min)'];
         const rows = [
-          ['Incline Chest Press', 1, 12, 35],
-          ['Incline Chest Press', 2, 10, 40],
-          ['Incline Chest Press', 3, 8, 45],
-          ['Incline Chest Press', 4, 6, 50],
-          ['Bench Tricep Dips', 1, 12, 0],
-          ['Bench Tricep Dips', 2, 10, 0],
-          ['Bench Tricep Dips', 3, 8, 0],
-          ['Band Assisted Pull-up', 1, 8, 25],
-          ['Band Assisted Pull-up', 2, 8, 20],
-          ['Band Assisted Pull-up', 3, 6, 15],
-          ['Wide Grip Dead Hang', 1, 30, 0],
-          ['Wide Grip Dead Hang', 2, 25, 0],
-          ['Wide Grip Dead Hang', 3, 20, 0],
+          ['Warmup/Stretching', '', '', '', 5],
+          ['Incline Chest Press', 1, 12, 35, ''],
+          ['Incline Chest Press', 2, 10, 40, ''],
+          ['Incline Chest Press', 3, 8, 45, ''],
+          ['Incline Chest Press', 4, 6, 50, ''],
+          ['Bench Tricep Dips', 1, 12, 0, ''],
+          ['Bench Tricep Dips', 2, 10, 0, ''],
+          ['Bench Tricep Dips', 3, 8, 0, ''],
+          ['Band Assisted Pull-up', 1, 8, 25, ''],
+          ['Band Assisted Pull-up', 2, 8, 20, ''],
+          ['Band Assisted Pull-up', 3, 6, 15, ''],
+          ['Wide Grip Dead Hang', 1, 30, 0, ''],
+          ['Wide Grip Dead Hang', 2, 25, 0, ''],
+          ['Wide Grip Dead Hang', 3, 20, 0, ''],
+          ['Warmup/Stretching', '', '', '', 5],
         ];
         const exerciseSheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-        exerciseSheet['!cols'] = [{ wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 15 }];
-        exerciseSheet['!autofilter'] = { ref: `A1:D${rows.length + 1}` };
+        exerciseSheet['!cols'] = [{ wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 18 }];
+        exerciseSheet['!autofilter'] = { ref: `A1:E${rows.length + 1}` };
         const instructionsSheet = XLSX.utils.aoa_to_sheet([
           ['Field', 'How to fill it in'],
-          ['Exercise', 'Required. Repeat the same exercise name on every set row; matching names are imported as one exercise.'],
-          ['Set', 'One row per set. Enter a unique set number from 1-15; if blank, row order is used. Sets are sorted by this number.'],
-          ['Reps', 'Repetitions for this set. For timed holds such as dead hangs, enter hold seconds instead.'],
-          ['Weight (kg)', 'Weight for this set. For assisted exercises this is assistance weight; for bodyweight exercises it is added load. Use 0 when none.'],
+          ['Exercise', 'Required. Repeat the same exercise name on every set row; matching regular exercises are grouped automatically.'],
+          ['Set', 'Regular exercises: one row per set, with a unique number from 1-15. Sets are sorted by this number.'],
+          ['Reps', 'Regular exercises: repetitions for this set. For timed holds such as dead hangs, enter hold seconds instead.'],
+          ['Weight (kg)', 'Regular exercises: weight for this set. For assisted exercises this is assistance weight; for bodyweight exercises it is added load. Use 0 when none.'],
+          ['Duration (min)', 'Warmup/stretching/cooldown only: enter the duration. Set, Reps, and Weight may be blank. Other exercises have duration estimated automatically.'],
+          ['Repeated warmups', 'Repeated duration-only warmup names are combined into one activity and their durations are added together.'],
+          ['Older warmup rows', 'Warmup names ending with a duration, such as "Warmup - 5 mins", are also accepted when the Duration column is absent.'],
           ['Different sets', 'Enter each set on its own row so reps and weight can vary. AI analyzes each unique exercise once using all its sets.'],
-          ['Automatic details', 'AI detects muscle group, category, load type, duration, bodyweight contribution, and calorie burn from the exercise name and set details.'],
+          ['Automatic details', 'AI detects muscle group, category, load type, duration, bodyweight contribution, and calorie burn from the exercise name and set details. For warmups, AI estimates the remaining details from the name and supplied duration.'],
           ['Offline fallback', 'If AI is unavailable, the app uses its built-in exercise classification and ACSM-style burn estimate.'],
           ['Older templates', 'Existing files with one row per exercise and a Sets column remain supported; their Reps and Weight values are repeated for each set.'],
           ['Import behavior', 'Rows with the same exercise name create one exercise in the selected workout session.'],

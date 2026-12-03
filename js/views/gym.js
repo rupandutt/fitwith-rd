@@ -28,6 +28,7 @@ export function registerGym(App) {
   };
 
   const loadSummary = (ex) => {
+    if (ex.durationOnly) return 'Duration-only activity';
     const stats = getLoadStats(ex);
     const weights = (ex.sets || []).map((set) => Math.max(0, App.toNum(set.weight, 0)));
     const loadValues = weights.some(Boolean) ? ` · ${weights.map((weight) => `${weight}kg`).join('/')}` : '';
@@ -126,8 +127,8 @@ export function registerGym(App) {
           muscleGroup: ex.muscleGroup || 'Full Body',
           category: ex.category || 'Isolation',
           setsCount: sets.length,
-          work: stats.mode === 'timed-hold' ? (stats.holdSeconds ? `${stats.holdSeconds}s hold` : 'hold time not entered') : `${stats.reps} reps`,
-          load: loadModeLabel(stats.mode),
+          work: ex.durationOnly ? 'Duration-only' : stats.mode === 'timed-hold' ? (stats.holdSeconds ? `${stats.holdSeconds}s hold` : 'hold time not entered') : `${stats.reps} reps`,
+          load: ex.durationOnly ? 'Duration-based' : loadModeLabel(stats.mode),
           volume: Math.round(stats.externalVolume),
           duration: Math.round(App.toNum(ex.duration, 0)),
           burn: Math.round(App.toNum(ex.caloriesBurned, 0)),
@@ -218,28 +219,28 @@ export function registerGym(App) {
               <button id="btn-collapse-all" type="button" class="text-[11px] font-semibold text-muted hover:text-brand">Collapse All</button>
             </div>
           </div>
-          <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
-            <div class="col-span-2 sm:col-span-4 flex min-w-0 flex-col gap-1">
+          <div id="new-exercise-grid" class="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+            <div id="new-ex-name-field" class="col-span-2 sm:col-span-4 flex min-w-0 flex-col gap-1">
               <label for="new-ex-name" class="text-[10px] font-semibold text-muted">Exercise</label>
               <input id="new-ex-name" type="text" placeholder="e.g., Incline Chest Press, Warmup" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+            <div id="new-ex-sets-field" class="min-w-0 flex flex-col gap-1 sm:col-span-1">
               <label for="new-ex-sets" class="text-[10px] font-semibold text-muted">Sets</label>
               <input id="new-ex-sets" type="number" min="1" max="15" value="3" title="Sets" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+            <div id="new-ex-reps-field" class="min-w-0 flex flex-col gap-1 sm:col-span-1">
               <label id="new-ex-reps-label" for="new-ex-reps" class="text-[10px] font-semibold text-muted">Reps</label>
               <input id="new-ex-reps" type="number" min="1" value="10" title="Reps" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+            <div id="new-ex-weight-field" class="min-w-0 flex flex-col gap-1 sm:col-span-1">
               <label id="new-ex-wt-label" for="new-ex-wt" class="text-[10px] font-semibold text-muted">Weight (kg)</label>
               <input id="new-ex-wt" type="number" min="0" step="0.5" value="0" title="Weight (kg)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+            <div id="new-ex-duration-field" class="min-w-0 flex flex-col gap-1 sm:col-span-1">
               <label for="new-ex-duration" class="text-[10px] font-semibold text-muted">Duration (min)</label>
               <input id="new-ex-duration" type="number" min="1" max="180" value="9" title="Duration (min)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <label for="new-ex-load-mode" class="col-span-2 sm:col-span-3 min-w-0 flex flex-col gap-1">
+            <label id="new-ex-load-mode-field" for="new-ex-load-mode" class="col-span-2 sm:col-span-3 min-w-0 flex flex-col gap-1">
               <span class="text-[10px] font-semibold text-muted">Load type</span>
               <select id="new-ex-load-mode" class="w-full rounded-xl px-2 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <option value="auto" selected>Auto-detect</option>
@@ -249,15 +250,15 @@ export function registerGym(App) {
                 <option value="timed-hold">Timed hold</option>
               </select>
             </label>
-            <div class="sm:col-span-1">
+            <div id="new-ex-add-field" class="sm:col-span-1">
               <button id="btn-add-exercise" type="button" class="w-full h-10 rounded-xl bg-brand px-3 text-xs font-semibold text-white shadow-sm transition hover:opacity-95">+ Add</button>
             </div>
           </div>
-          <p class="text-[10px] text-muted">Auto-detect recognizes common bodyweight moves. You can change the load type and estimated bodyweight contribution in exercise details.</p>
+          <p id="new-ex-hint" class="text-[10px] text-muted">Auto-detect recognizes common bodyweight moves. You can change the load type and estimated bodyweight contribution in exercise details.</p>
           <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
             <div>
               <p class="text-xs font-semibold">Add multiple exercises from Excel</p>
-              <p class="text-[10px] text-muted">Use one row per set; repeat the exercise name with that set's reps and weight. Matching names are grouped automatically.</p>
+              <p class="text-[10px] text-muted">Use one row per set for regular exercises. Warmup/stretching rows need only Exercise and Duration (min); repeated warmup names have their durations combined.</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button id="btn-download-exercise-template" type="button" aria-label="Download sample exercise workbook" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Sample .xlsx</button>
@@ -273,6 +274,7 @@ export function registerGym(App) {
           ${day.gym.exercises.length ? day.gym.exercises.map((ex, idx) => {
             const expanded = Boolean(state._expandedExIds[ex.id]);
             const sets = ex.sets || [];
+            const durationOnly = Boolean(ex.durationOnly);
             const stats = getLoadStats(ex);
             const maxW = Math.max(0, ...sets.map((s) => Number(s.weight) || 0));
             const maxReps = Math.max(0, ...sets.map((s) => Number(s.reps) || 0));
@@ -333,12 +335,12 @@ export function registerGym(App) {
                           ${CATS.map((c) => `<option value="${esc(c)}" ${ex.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
                         </select>
                       </div>
-                      <div>
+                      ${!durationOnly ? `<div>
                         <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Load Type</label>
                         <select data-ex-load-mode="${esc(ex.id)}" class="w-full rounded-lg px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                           ${['external', 'bodyweight', 'assisted', 'timed-hold'].map((mode) => `<option value="${mode}" ${stats.mode === mode ? 'selected' : ''}>${loadModeLabel(mode)}</option>`).join('')}
                         </select>
-                      </div>
+                      </div>` : ''}
                       ${stats.mode !== 'external' ? `
                         <div>
                           <label class="block text-[10px] font-semibold uppercase text-muted mb-1">Bodyweight Contribution (%)</label>
@@ -355,7 +357,9 @@ export function registerGym(App) {
                       </div>
                     </div>
 
-                    <div class="space-y-1.5">
+                    ${durationOnly ? `
+                      <p class="text-xs text-muted">Duration-based activity; no sets, reps, or load are needed.</p>
+                    ` : `<div class="space-y-1.5">
                       <div class="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-muted px-1">
                         <div class="col-span-2">Set</div>
                         <div class="col-span-4">${stats.mode === 'external' ? 'Weight (kg)' : stats.mode === 'assisted' ? 'Assistance (kg)' : 'Added (kg)'}</div>
@@ -382,10 +386,10 @@ export function registerGym(App) {
                           </div>
                         </div>
                       `).join('')}
-                    </div>
+                    </div>`}
 
                     <div class="flex items-center justify-between pt-1">
-                      <button type="button" data-add-set="${esc(ex.id)}" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">+ Add Set</button>
+                      ${durationOnly ? '<span></span>' : `<button type="button" data-add-set="${esc(ex.id)}" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">+ Add Set</button>`}
                       <button type="button" data-recalc-met="${esc(ex.id)}" class="text-[11px] text-muted hover:text-brand underline">Reset to Auto-Formula Burn</button>
                     </div>
                   </div>
@@ -523,15 +527,17 @@ export function registerGym(App) {
         const tpl = (state.templates || []).find((t) => t.id === btn.dataset.loadTpl);
         if (!tpl || !tpl.exercises?.length) return;
         const appended = tpl.exercises.map((e) => {
+          const durationOnly = Boolean(e.durationOnly);
           const ex = App.ensureExerciseDefaults({
             id: App.uid('ex'),
             name: e.name,
+            durationOnly,
             muscleGroup: e.muscleGroup || '',
             category: e.category || '',
-            loadMode: e.loadMode || App.inferExerciseLoadMode(e.name),
+            loadMode: durationOnly ? 'external' : e.loadMode || App.inferExerciseLoadMode(e.name),
             bodyweightFactor: App.toNum(e.bodyweightFactor, App.defaultBodyweightFactor(e.name, e.loadMode || App.inferExerciseLoadMode(e.name))),
             duration: e.duration || Math.max(4, (e.sets || 3) * 3),
-            sets: Array.from({ length: Math.max(1, Math.round(e.sets || 3)) }, () => ({
+            sets: durationOnly ? [] : Array.from({ length: Math.max(1, Math.round(e.sets || 3)) }, () => ({
               weight: Number(e.weight) || 0,
               reps: (e.loadMode || App.inferExerciseLoadMode(e.name)) === 'timed-hold' ? 0 : Number(e.reps) || 10,
               holdSeconds: (e.loadMode || App.inferExerciseLoadMode(e.name)) === 'timed-hold' ? Math.max(0, App.toNum(e.holdSeconds, 0)) : undefined,
@@ -596,11 +602,12 @@ export function registerGym(App) {
             name: tplName,
             exercises: day.gym.exercises.map((ex) => ({
               name: ex.name,
-              sets: ex.sets?.length || 3,
-              reps: ex.sets?.[0]?.reps || 10,
+              durationOnly: Boolean(ex.durationOnly),
+              sets: ex.durationOnly ? 0 : ex.sets?.length || 3,
+              reps: ex.durationOnly ? 0 : ex.sets?.[0]?.reps || 10,
               weight: ex.sets?.[0]?.weight || 0,
-              loadMode: App.getExerciseLoadMode(ex),
-              bodyweightFactor: App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, App.getExerciseLoadMode(ex))),
+              loadMode: ex.durationOnly ? 'external' : App.getExerciseLoadMode(ex),
+              bodyweightFactor: ex.durationOnly ? undefined : App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, App.getExerciseLoadMode(ex))),
               holdSeconds: ex.sets?.[0]?.holdSeconds || 0,
               duration: ex.duration || 9,
               muscleGroup: ex.muscleGroup || '',
@@ -618,38 +625,73 @@ export function registerGym(App) {
     });
 
     // Manual exercises insert at TOP (unshift)
-    const addManualExercise = () => {
+    const addManualExercise = async () => {
       const name = document.getElementById('new-ex-name')?.value.trim();
       if (!name) return showToast('Enter an exercise name', 'err');
-      const setsCount = Math.max(1, Math.min(15, Math.round(App.toNum(document.getElementById('new-ex-sets')?.value, 3))));
-      const repsVal = Math.max(1, Math.round(App.toNum(document.getElementById('new-ex-reps')?.value, 10)));
-      const wtVal = Math.max(0, App.toNum(document.getElementById('new-ex-wt')?.value, 0));
-      const duration = Math.max(1, Math.min(180, Math.round(App.toNum(document.getElementById('new-ex-duration')?.value, 9))));
+      const durationOnly = App.classifyExerciseLocal(name).isWarmup;
+      const durationInput = document.getElementById('new-ex-duration');
+      const durationValue = Number(durationInput?.value);
+      if (durationOnly && (!Number.isFinite(durationValue) || durationValue < 1 || durationValue > 180)) {
+        return showToast('Enter a duration from 1 to 180 minutes', 'err');
+      }
+      const setsCount = durationOnly ? 0 : Math.max(1, Math.min(15, Math.round(App.toNum(document.getElementById('new-ex-sets')?.value, 3))));
+      const repsVal = durationOnly ? 0 : Math.max(1, Math.round(App.toNum(document.getElementById('new-ex-reps')?.value, 10)));
+      const wtVal = durationOnly ? 0 : Math.max(0, App.toNum(document.getElementById('new-ex-wt')?.value, 0));
+      const duration = Math.max(1, Math.min(180, Math.round(App.toNum(durationInput?.value, 9))));
       const selectedMode = document.getElementById('new-ex-load-mode')?.value || 'auto';
-      const loadMode = selectedMode === 'auto' ? App.inferExerciseLoadMode(name) : selectedMode;
+      const loadMode = durationOnly ? 'external' : selectedMode === 'auto' ? App.inferExerciseLoadMode(name) : selectedMode;
+      const addButton = document.getElementById('btn-add-exercise');
+      if (addButton) addButton.disabled = true;
+      try {
+        let ex;
+        let usedFallback = false;
+        if (durationOnly && typeof App.estimateExerciseImportDetailsAI === 'function') {
+          const detection = await App.estimateExerciseImportDetailsAI([{
+            name,
+            durationOnly: true,
+            durationMinutes: duration,
+            setDetails: [],
+          }]);
+          if (!Array.isArray(detection?.exercises) || detection.exercises.length !== 1) {
+            throw new Error('Could not generate warmup details.');
+          }
+          usedFallback = detection.usedFallback;
+          ex = App.ensureExerciseDefaults({ ...detection.exercises[0], id: App.uid('ex'), durationOnly: true });
+        } else {
+          ex = App.ensureExerciseDefaults({
+            id: App.uid('ex'),
+            name,
+            durationOnly,
+            loadMode,
+            bodyweightFactor: loadMode === 'external' ? undefined : App.defaultBodyweightFactor(name, loadMode),
+            duration,
+            sets: Array.from({ length: setsCount }, () => ({
+              weight: wtVal,
+              reps: loadMode === 'timed-hold' ? 0 : repsVal,
+              holdSeconds: loadMode === 'timed-hold' ? repsVal : undefined,
+              done: false,
+            })),
+          });
+          Object.assign(ex, App.calcExerciseBurnMET(ex));
+        }
 
-      const ex = App.ensureExerciseDefaults({
-        id: App.uid('ex'),
-        name,
-        loadMode,
-        bodyweightFactor: loadMode === 'external' ? undefined : App.defaultBodyweightFactor(name, loadMode),
-        duration,
-        sets: Array.from({ length: setsCount }, () => ({
-          weight: wtVal,
-          reps: loadMode === 'timed-hold' ? 0 : repsVal,
-          holdSeconds: loadMode === 'timed-hold' ? repsVal : undefined,
-          done: false,
-        })),
-      });
-      Object.assign(ex, App.calcExerciseBurnMET(ex));
-
-      day.gym.exercises.unshift(ex);
-      state._expandedExIds[ex.id] = true;
-      if (day.gym.status === 'unlogged') day.gym.status = 'completed';
-      syncSessionDuration(day);
-      persistDay(dk, day);
-      showToast(`Added "${ex.name}" to top (~${ex.caloriesBurned} kcal)`, 'ok');
-      App.renderView();
+        day.gym.exercises.unshift(ex);
+        state._expandedExIds[ex.id] = true;
+        if (day.gym.status === 'unlogged') day.gym.status = 'completed';
+        syncSessionDuration(day);
+        persistDay(dk, day);
+        showToast(
+          durationOnly
+            ? `Added "${ex.name}" (${ex.duration} min, ~${ex.caloriesBurned} kcal)${usedFallback ? ' using local estimates' : ''}`
+            : `Added "${ex.name}" to top (~${ex.caloriesBurned} kcal)`,
+          usedFallback ? 'info' : 'ok',
+        );
+        App.renderView();
+      } catch (err) {
+        showToast(err?.message || 'Could not add exercise', 'err');
+      } finally {
+        if (addButton?.isConnected) addButton.disabled = false;
+      }
     };
 
     document.getElementById('btn-add-exercise')?.addEventListener('click', addManualExercise);
@@ -659,6 +701,27 @@ export function registerGym(App) {
     const updateNewExerciseLoadLabels = () => {
       const selected = document.getElementById('new-ex-load-mode')?.value || 'auto';
       const name = document.getElementById('new-ex-name')?.value || '';
+      const isWarmup = App.classifyExerciseLocal(name).isWarmup;
+      const exerciseGrid = document.getElementById('new-exercise-grid');
+      exerciseGrid?.classList.toggle('sm:grid-cols-6', isWarmup);
+      exerciseGrid?.classList.toggle('sm:grid-cols-12', !isWarmup);
+      ['new-ex-sets-field', 'new-ex-reps-field', 'new-ex-weight-field', 'new-ex-load-mode-field'].forEach((id) => {
+        document.getElementById(id)?.classList.toggle('hidden', isWarmup);
+      });
+      const hint = document.getElementById('new-ex-hint');
+      if (hint) {
+        hint.textContent = isWarmup
+          ? 'Warmup/stretching detected — enter only the name and duration; other details and calorie burn are estimated automatically.'
+          : 'Auto-detect recognizes common bodyweight moves. You can change the load type and estimated bodyweight contribution in exercise details.';
+      }
+      const durationInput = document.getElementById('new-ex-duration');
+      if (isWarmup && durationInput?.value === '9' && !durationInput.dataset.autoWarmupDuration) {
+        durationInput.value = '5';
+        durationInput.dataset.autoWarmupDuration = 'true';
+      } else if (!isWarmup && durationInput?.dataset.autoWarmupDuration) {
+        if (durationInput.value === '5') durationInput.value = '9';
+        delete durationInput.dataset.autoWarmupDuration;
+      }
       const mode = selected === 'auto' ? App.inferExerciseLoadMode(name) : selected;
       const weightInput = document.getElementById('new-ex-wt');
       const repsInput = document.getElementById('new-ex-reps');
@@ -686,6 +749,7 @@ export function registerGym(App) {
     };
     document.getElementById('new-ex-load-mode')?.addEventListener('change', updateNewExerciseLoadLabels);
     document.getElementById('new-ex-name')?.addEventListener('input', updateNewExerciseLoadLabels);
+    document.getElementById('new-ex-duration')?.addEventListener('input', (e) => { delete e.target.dataset.autoWarmupDuration; });
     document.getElementById('new-ex-reps')?.addEventListener('input', (e) => { delete e.target.dataset.autoHoldDefault; });
     updateNewExerciseLoadLabels();
 
@@ -966,17 +1030,45 @@ export function registerGym(App) {
         const sheetName = wb.SheetNames.find((name) => name.toLowerCase() === 'exercises') || wb.SheetNames[0];
         if (!sheetName || !wb.Sheets[sheetName]) throw new Error('Workbook has no exercise sheet');
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
-        const readValue = (row, keys) => keys.map((key) => row[key]).find((value) => value !== undefined && value !== null && value !== '');
         const headers = Object.keys(rows[0] || {});
         const normalizeHeader = (value) => String(value).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        const readValue = (row, keys) => keys.map((key) => row[key]).find((value) => value !== undefined && value !== null && value !== '');
         const setHeader = headers.find((header) => ['set', 'setnumber', 'setno'].includes(normalizeHeader(header)));
+        const durationHeader = headers.find((header) => ['duration', 'durationmin', 'durationminutes', 'minutes'].includes(normalizeHeader(header)));
+        const parseDuration = (value) => {
+          if (value === undefined || value === null || value === '') return NaN;
+          const numericValue = Number(value);
+          if (Number.isFinite(numericValue)) return numericValue;
+          const match = String(value).trim().match(/^(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)$/i);
+          return match ? Number(match[1]) : NaN;
+        };
+        const durationFromName = (value) => {
+          const match = String(value).match(/[-–—]?\s*(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)\s*$/i);
+          return match ? Number(match[1]) : NaN;
+        };
+        const nameWithoutDuration = (value) =>
+          String(value).replace(/[-–—]?\s*\d+(?:\.\d+)?\s*(?:m|min|mins|minute|minutes)\s*$/i, '').trim();
         const grouped = new Map();
         rows.forEach((row, rowIndex) => {
           const rowNumber = rowIndex + 2;
-          const name = String(readValue(row, ['Exercise', 'Exercise Name', 'Name']) || '').trim();
+          const rawName = String(readValue(row, ['Exercise', 'Exercise Name', 'Name']) || '').trim();
           const hasValues = Object.values(row).some((value) => value !== undefined && value !== null && value !== '');
-          if (!name) {
+          if (!rawName) {
             if (hasValues) throw new Error(`Exercise name is missing on worksheet row ${rowNumber}.`);
+            return;
+          }
+          const durationOnly = App.classifyExerciseLocal(rawName).isWarmup;
+          const name = durationOnly ? nameWithoutDuration(rawName) : rawName;
+          if (!name) throw new Error(`Exercise name is missing on worksheet row ${rowNumber}.`);
+          if (durationOnly) {
+            const enteredDuration = parseDuration(durationHeader ? row[durationHeader] : undefined);
+            const duration = Number.isFinite(enteredDuration) ? enteredDuration : durationFromName(rawName);
+            if (!Number.isFinite(duration) || duration < 1 || duration > 180) {
+              throw new Error(`Enter a Duration (min) from 1 to 180 for "${name}" on worksheet row ${rowNumber}, or include it in the name (for example, "Warmup - 5 mins").`);
+            }
+            const key = name.toLowerCase();
+            if (!grouped.has(key)) grouped.set(key, { name, durationOnly: true, durationMinutes: 0, setDetails: [] });
+            grouped.get(key).durationMinutes += Math.round(duration);
             return;
           }
           const repsValue = readValue(row, ['Reps', 'Default Reps', 'reps']);
@@ -1015,6 +1107,8 @@ export function registerGym(App) {
         });
         const inputs = Array.from(grouped.values()).map((exercise) => ({
           name: exercise.name,
+          durationOnly: exercise.durationOnly,
+          durationMinutes: exercise.durationOnly ? exercise.durationMinutes : undefined,
           sets: exercise.setDetails.length,
           setDetails: exercise.setDetails
             .sort((a, b) => a.setNumber - b.setNumber)
