@@ -12,6 +12,7 @@ export default function registerConstants(App) {
       };
       const DEFAULT_SETTINGS = {
         startWeight: 82.0, targetWeight: 74.0, dailyCalories: 2100,
+        heightCm: null,
         weighInDay: 0, waterBottleMl: 750, waterGoalBottles: 4, stepsGoal: 9000, sleepGoal: 7.5,
         modules: { water: true, steps: true, sleep: true }, theme: 'light',
       };

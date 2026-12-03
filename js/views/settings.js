@@ -10,12 +10,14 @@ export default function registerSettings(App) {
               <div><h2 class="font-display font-bold text-base text-ink">Targets & Auto-Calculated Macros</h2><p class="text-xs text-muted">Set Start Weight, Target Weight & Daily Calories — Protein, Carbs & Fats calculate automatically</p></div>
               <span id="cfg-phase" class="px-3 py-1 rounded-full bg-brand/10 text-brand text-xs font-semibold">${auto.phase} PROTOCOL</span>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
               <div><label class="text-[11px] text-muted block mb-1">Start Weight (kg)</label><input id="cfg-start" type="number" step="0.1" value="${s.startWeight}" class="field-input w-full px-3 py-2 font-mono text-sm" /></div>
               <div><label class="text-[11px] text-muted block mb-1">Target Weight (kg)</label><input id="cfg-target" type="number" step="0.1" value="${s.targetWeight}" class="field-input w-full px-3 py-2 font-mono text-sm" /></div>
               <div><label class="text-[11px] text-muted block mb-1">Daily Calories (kcal)</label><input id="cfg-cal" type="number" step="50" value="${s.dailyCalories}" class="field-input w-full px-3 py-2 font-mono text-sm" /></div>
               <div><label class="text-[11px] text-muted block mb-1">Weekly Weigh-In Day</label><select id="cfg-dow" class="field-input w-full px-3 py-2 text-sm">${DAYS_OF_WEEK.map((d, i) => `<option value="${i}" ${Number(s.weighInDay ?? 0) === i ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+              <div><label for="cfg-height" class="text-[11px] text-muted block mb-1">Height (cm)</label><input id="cfg-height" type="number" min="50" max="250" step="0.1" value="${Number(s.heightCm) > 0 ? s.heightCm : ''}" placeholder="e.g., 170" class="field-input w-full px-3 py-2 font-mono text-sm" /></div>
             </div>
+            <p class="text-[10px] text-muted">Height is used with your latest (or starting) weight to calculate BMI on the Weight screen. BMI is a screening estimate; height alone is not enough to estimate calorie needs.</p>
             <div class="grid grid-cols-3 gap-3 bg-subtle border border-line rounded-xl p-3.5 text-center font-mono">
               <div><div class="text-[10px] text-skyc font-semibold">AUTO PROTEIN</div><div id="cfg-prev-pro" class="text-lg font-bold text-ink mt-0.5">${auto.protein}g</div></div>
               <div><div class="text-[10px] text-amberc font-semibold">AUTO CARBS</div><div id="cfg-prev-carb" class="text-lg font-bold text-ink mt-0.5">${auto.carbs}g</div></div>
@@ -79,11 +81,22 @@ export default function registerSettings(App) {
         ['cfg-start', 'cfg-target', 'cfg-cal'].forEach((id) => document.getElementById(id)?.addEventListener('input', updateLivePreview));
 
         document.getElementById('btn-save-cfg')?.addEventListener('click', async () => {
+          const heightValue = document.getElementById('cfg-height').value.trim();
+          let heightCm = null;
+          if (heightValue !== '') {
+            const parsedHeight = Number(heightValue);
+            if (!Number.isFinite(parsedHeight) || parsedHeight < 50 || parsedHeight > 250) {
+              showToast('Height must be between 50 and 250 cm', 'err');
+              return;
+            }
+            heightCm = Number(parsedHeight.toFixed(1));
+          }
           state.settings = {
             ...state.settings,
             startWeight: Number(document.getElementById('cfg-start').value) || 80,
             targetWeight: Number(document.getElementById('cfg-target').value) || 74,
             dailyCalories: Math.max(1200, Number(document.getElementById('cfg-cal').value) || 2100),
+            heightCm,
             weighInDay: Number(document.getElementById('cfg-dow').value) || 0,
             waterBottleMl: Math.max(100, Number(document.getElementById('cfg-bml').value) || 750),
             waterGoalBottles: Math.max(1, Number(document.getElementById('cfg-bgoal').value) || 4),
@@ -91,7 +104,7 @@ export default function registerSettings(App) {
             sleepGoal: Math.max(4, Number(document.getElementById('cfg-sleep').value) || 7.5),
             modules: { water: document.getElementById('cfg-mod-water').checked, steps: document.getElementById('cfg-mod-steps').checked, sleep: document.getElementById('cfg-mod-sleep').checked },
           };
-          await persistDoc('settings', 'main', state.settings); showToast('Configuration & auto-macros saved', 'ok'); renderView();
+          await persistDoc('settings', 'main', state.settings); showToast('Configuration saved', 'ok'); renderView();
         });
 
         document.getElementById('btn-cfg-signin')?.addEventListener('click', App.openAuthModal);

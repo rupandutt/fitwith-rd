@@ -218,24 +218,29 @@ export function registerGym(App) {
               <button id="btn-collapse-all" type="button" class="text-[11px] font-semibold text-muted hover:text-brand">Collapse All</button>
             </div>
           </div>
-          <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
-            <div class="col-span-2 sm:col-span-4">
-              <input id="new-ex-name" type="text" placeholder="Exercise name (e.g., Incline Chest Press, Warmup)" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+          <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+            <div class="col-span-2 sm:col-span-4 flex min-w-0 flex-col gap-1">
+              <label for="new-ex-name" class="text-[10px] font-semibold text-muted">Exercise</label>
+              <input id="new-ex-name" type="text" placeholder="e.g., Incline Chest Press, Warmup" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="sm:col-span-1">
-              <input id="new-ex-sets" type="number" min="1" max="15" value="3" placeholder="Sets" title="Sets" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+              <label for="new-ex-sets" class="text-[10px] font-semibold text-muted">Sets</label>
+              <input id="new-ex-sets" type="number" min="1" max="15" value="3" title="Sets" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="sm:col-span-1">
-              <input id="new-ex-reps" type="number" min="1" value="10" placeholder="Reps" title="Reps" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+              <label id="new-ex-reps-label" for="new-ex-reps" class="text-[10px] font-semibold text-muted">Reps</label>
+              <input id="new-ex-reps" type="number" min="1" value="10" title="Reps" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="sm:col-span-1">
-              <input id="new-ex-wt" type="number" min="0" step="0.5" value="0" placeholder="kg" title="Weight (kg)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+              <label id="new-ex-wt-label" for="new-ex-wt" class="text-[10px] font-semibold text-muted">Weight (kg)</label>
+              <input id="new-ex-wt" type="number" min="0" step="0.5" value="0" title="Weight (kg)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <div class="sm:col-span-1">
-              <input id="new-ex-duration" type="number" min="1" max="180" value="9" placeholder="min" title="Duration (min)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+            <div class="min-w-0 flex flex-col gap-1 sm:col-span-1">
+              <label for="new-ex-duration" class="text-[10px] font-semibold text-muted">Duration (min)</label>
+              <input id="new-ex-duration" type="number" min="1" max="180" value="9" title="Duration (min)" class="w-full rounded-xl px-2 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
-            <label class="col-span-2 sm:col-span-3 text-[10px] font-semibold text-muted">
-              Load type
+            <label for="new-ex-load-mode" class="col-span-2 sm:col-span-3 min-w-0 flex flex-col gap-1">
+              <span class="text-[10px] font-semibold text-muted">Load type</span>
               <select id="new-ex-load-mode" class="w-full rounded-xl px-2 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <option value="auto" selected>Auto-detect</option>
                 <option value="external">External</option>
@@ -245,10 +250,23 @@ export function registerGym(App) {
               </select>
             </label>
             <div class="sm:col-span-1">
-              <button id="btn-add-exercise" type="button" class="w-full h-full px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">+ Add</button>
+              <button id="btn-add-exercise" type="button" class="w-full h-10 rounded-xl bg-brand px-3 text-xs font-semibold text-white shadow-sm transition hover:opacity-95">+ Add</button>
             </div>
           </div>
           <p class="text-[10px] text-muted">Auto-detect recognizes common bodyweight moves. You can change the load type and estimated bodyweight contribution in exercise details.</p>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div>
+              <p class="text-xs font-semibold">Add multiple exercises from Excel</p>
+              <p class="text-[10px] text-muted">Enter Exercise, Sets, Reps, and Weight (kg); AI detects the remaining details.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-download-exercise-template" type="button" aria-label="Download sample exercise workbook" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Sample .xlsx</button>
+              <label class="relative overflow-hidden cursor-pointer px-3 py-1.5 rounded-xl bg-brand text-white text-xs font-semibold hover:opacity-95 transition">
+                Import Exercises (.xlsx)
+                <input id="gym-excel-import" type="file" accept=".xlsx,.xls,.csv" aria-label="Import exercises from Excel" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />
+              </label>
+            </div>
+          </div>
         </div>
 
         <div class="space-y-3" id="gym-exercise-list">
@@ -385,16 +403,11 @@ export function registerGym(App) {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="font-display font-bold text-sm">Last 7 Days Activity Log</h3>
-              <p class="text-xs text-muted">Filter recent sessions by muscle group or export/import Excel sheets.</p>
+              <p class="text-xs text-muted">Filter recent sessions by muscle group or export your activity.</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button id="btn-export-7d" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">Export 7D (.xlsx)</button>
               <button id="btn-export-7d-csv" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand hover:text-white text-xs font-semibold transition">Export 7D (.csv)</button>
-              <button id="btn-sample-xlsx" type="button" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Sample .xlsx</button>
-              <label class="relative overflow-hidden cursor-pointer px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">
-                Import .xlsx
-                <input id="gym-excel-import" type="file" accept=".xlsx,.xls,.csv" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />
-              </label>
             </div>
           </div>
 
@@ -650,12 +663,18 @@ export function registerGym(App) {
       const weightInput = document.getElementById('new-ex-wt');
       const repsInput = document.getElementById('new-ex-reps');
       if (weightInput) {
-        weightInput.title = mode === 'external' ? 'External weight (kg)' : mode === 'assisted' ? 'Assistance (kg)' : 'Added load (kg)';
-        weightInput.placeholder = mode === 'external' ? 'kg' : mode === 'assisted' ? 'assist' : '+kg';
+        const label = mode === 'external' ? 'Weight (kg)' : mode === 'assisted' ? 'Assistance (kg)' : 'Added load (kg)';
+        weightInput.title = label;
+        weightInput.setAttribute('aria-label', label);
+        const labelElement = document.getElementById('new-ex-wt-label');
+        if (labelElement) labelElement.textContent = label;
       }
       if (repsInput) {
+        const label = mode === 'timed-hold' ? 'Hold (sec)' : 'Reps';
         repsInput.title = mode === 'timed-hold' ? 'Hold seconds per set' : 'Reps per set';
-        repsInput.placeholder = mode === 'timed-hold' ? 'sec' : 'Reps';
+        repsInput.setAttribute('aria-label', label);
+        const labelElement = document.getElementById('new-ex-reps-label');
+        if (labelElement) labelElement.textContent = label;
         if (mode === 'timed-hold' && Number(repsInput.value) === 10 && !repsInput.dataset.autoHoldDefault) {
           repsInput.value = '30';
           repsInput.dataset.autoHoldDefault = 'true';
@@ -932,70 +951,53 @@ export function registerGym(App) {
     });
     document.getElementById('btn-export-7d-csv')?.addEventListener('click', () => App.exportLast7Days('csv'));
 
-    document.getElementById('btn-sample-xlsx')?.addEventListener('click', () => {
-      if (typeof App.downloadSampleExcel === 'function') return App.downloadSampleExcel();
-      if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
-      const rows = [
-        { Template: 'Push Day', Exercise: 'Incline Chest Press', Sets: 4, Reps: 10, WeightKg: 60, DurationMin: 12, LoadType: 'external', MuscleGroup: 'Chest', Category: 'Compound Push' },
-        { Template: 'Push Day', Exercise: 'Bench Dips', Sets: 3, Reps: 12, WeightKg: 0, DurationMin: 9, LoadType: 'bodyweight', BodyweightContribution: 65, MuscleGroup: 'Triceps', Category: 'Compound Push' },
-      ];
-      const ws = XLSX.utils.json_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Templates');
-      XLSX.writeFile(wb, 'FitWith_RD_Sample_Workout.xlsx');
+    document.getElementById('btn-download-exercise-template')?.addEventListener('click', () => {
+      if (typeof App.downloadExerciseImportTemplate === 'function') return App.downloadExerciseImportTemplate();
+      showToast('Excel template generator is unavailable', 'err');
     });
 
     document.getElementById('gym-excel-import')?.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      if (typeof App.importWorkoutExcel === 'function') {
-        await App.importWorkoutExcel(file);
-        e.target.value = '';
-        return;
-      }
-      if (typeof XLSX === 'undefined') return showToast('Excel library unavailable offline', 'err');
       try {
+        if (typeof XLSX === 'undefined') throw new Error('Excel library unavailable offline');
         const buf = await file.arrayBuffer();
         const wb = XLSX.read(buf);
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
-        const imported = rows.filter((r) => r.Exercise || r.exercise || r.Name).map((r) => {
-          const name = String(r.Exercise || r.exercise || r.Name).trim();
-          const requestedMode = String(r.LoadType ?? r['Load Type'] ?? '').toLowerCase();
-          const loadMode = ['external', 'bodyweight', 'assisted', 'timed-hold'].includes(requestedMode)
-            ? requestedMode
-            : App.inferExerciseLoadMode(name);
-          const bwPercent = App.toNum(r.BodyweightContribution ?? r['Bodyweight Contribution (%)'], NaN);
-          const reps = Math.round(App.toNum(r.Reps ?? r['Default Reps'] ?? r.reps, 10));
-          const ex = App.ensureExerciseDefaults({
-            id: App.uid('ex'),
-            name,
-            muscleGroup: r.MuscleGroup || r['Muscle Group'] || '',
-            category: r.Category || r['Exercise Category'] || '',
-            loadMode,
-            bodyweightFactor: loadMode === 'external'
-              ? undefined
-              : Number.isFinite(bwPercent)
-                ? Math.max(0, Math.min(1.5, bwPercent / 100))
-                : App.defaultBodyweightFactor(name, loadMode),
-            duration: App.toNum(r.DurationMin ?? r['Default Duration (min)'] ?? r.Duration, 9),
-            sets: Array.from({ length: Math.max(1, Math.round(App.toNum(r.Sets ?? r['Default Sets'] ?? r.sets, 3))) }, () => ({
-              weight: App.toNum(r.WeightKg ?? r['Default Weight (kg)'] ?? r.Weight ?? r.weight, 0),
-              reps: loadMode === 'timed-hold' ? 0 : reps,
-              holdSeconds: loadMode === 'timed-hold' ? Math.max(0, App.toNum(r.HoldSeconds ?? r['Default Hold (sec)'], 0)) : undefined,
-              done: false,
-            })),
-          });
-          Object.assign(ex, App.calcExerciseBurnMET(ex));
-          return ex;
-        });
-        if (!imported.length) return showToast('No valid exercises found in sheet', 'err');
+        const sheetName = wb.SheetNames.find((name) => name.toLowerCase() === 'exercises') || wb.SheetNames[0];
+        if (!sheetName || !wb.Sheets[sheetName]) throw new Error('Workbook has no exercise sheet');
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+        const readValue = (row, keys) => keys.map((key) => row[key]).find((value) => value !== undefined && value !== null && value !== '');
+        const readNumber = (row, keys, fallback) => App.toNum(readValue(row, keys), fallback);
+        const inputs = rows.map((row) => ({
+          name: String(readValue(row, ['Exercise', 'Exercise Name', 'Name']) || '').trim(),
+          sets: Math.max(1, Math.min(15, Math.round(readNumber(row, ['Sets'], 3)))),
+          reps: Math.max(1, Math.round(readNumber(row, ['Reps', 'Default Reps', 'reps'], 10))),
+          weight: Math.max(0, readNumber(row, ['Weight (kg)', 'Weight', 'WeightKg', 'Default Weight (kg)'], 0)),
+        })).filter((exercise) => exercise.name);
+        if (!inputs.length) throw new Error('No valid exercises found; the sheet needs an Exercise column.');
+        if (typeof App.estimateExerciseImportDetailsAI !== 'function') throw new Error('Exercise auto-detection is unavailable.');
+        showToast(`Analyzing ${inputs.length} exercise${inputs.length === 1 ? '' : 's'} with AI...`, 'info');
+        const detection = await App.estimateExerciseImportDetailsAI(inputs);
+        if (!Array.isArray(detection?.exercises) || detection.exercises.length !== inputs.length) {
+          throw new Error('Could not generate details for every exercise.');
+        }
+        const imported = detection.exercises.map((exercise) => App.ensureExerciseDefaults({
+          ...exercise,
+          id: App.uid('ex'),
+        }));
+        imported.forEach((ex) => { state._expandedExIds[ex.id] = true; });
         day.gym.exercises.push(...imported);
         syncSessionDuration(day);
         persistDay(dk, day);
-        showToast(`Imported ${imported.length} exercises`, 'ok');
+        showToast(
+          detection.usedFallback
+            ? `Imported ${imported.length} exercises; some details used local estimates because AI was unavailable.`
+            : `AI analyzed and imported ${imported.length} exercises.`,
+          detection.usedFallback ? 'info' : 'ok',
+        );
         App.renderView();
-      } catch {
-        showToast('Could not parse Excel/CSV file', 'err');
+      } catch (err) {
+        showToast(err?.message || 'Could not parse Excel/CSV file', 'err');
       } finally {
         e.target.value = '';
       }

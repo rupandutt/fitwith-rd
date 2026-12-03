@@ -7,16 +7,19 @@ export default function registerBiometrics(App) {
         const latestWeightDate = sortedW[0] || 'No weigh-in';
         const previousWeight = sortedW[1] ? Number(state.weights[sortedW[1]].weight) : null;
         const weeklyChange = previousWeight === null ? null : Number((latestWeight - previousWeight).toFixed(1));
+        const bmi = App.calcBMI(latestWeight);
+        const bmiSource = sortedW.length ? 'Latest weigh-in · screening estimate' : 'Start weight · screening estimate';
         const weightRangeDays = state.bioVolumeRange === 365 ? Infinity : state.bioVolumeRange;
         const weightKeys = Object.keys(state.weights).sort().filter((k) =>
           weightRangeDays === Infinity || (k >= shiftDateKey(dk, -(weightRangeDays - 1)) && k <= dk)
         );
         main.innerHTML = `
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Weight summary">
+          <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3" aria-label="Weight and BMI summary">
             <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Latest Weight</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="latest">${latestWeight.toFixed(1)} kg</div><div class="text-[10px] text-muted">${latestWeightDate}</div></div>
             <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Target Weight</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="target">${Number(s.targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">Goal</div></div>
             <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">To Target</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="to-target">${Math.abs(latestWeight - s.targetWeight).toFixed(1)} kg</div><div class="text-[10px] text-muted">${latestWeight >= s.targetWeight ? 'remaining' : 'below target'}</div></div>
             <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">Change</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="change">${weeklyChange === null ? '—' : `${weeklyChange > 0 ? '+' : ''}${weeklyChange.toFixed(1)} kg`}</div><div class="text-[10px] text-muted">vs previous entry</div></div>
+            <div class="soft-card p-4"><div class="text-[10px] font-semibold uppercase tracking-wider text-muted">BMI</div><div class="mt-1 font-mono text-xl font-bold text-ink" data-weight-kpi="bmi">${bmi === null ? '—' : `${bmi.toFixed(1)} kg/m2`}</div><div class="text-[10px] text-muted">${bmi === null ? 'Set height in Settings' : bmiSource}</div></div>
           </div>
 
           <div class="soft-card p-5 space-y-3">

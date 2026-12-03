@@ -6,17 +6,34 @@ export default function registerExports(App) {
       };
       const toCSV = (rows) => rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
 
-      const downloadSampleExcel = () => {
+      const downloadExerciseImportTemplate = () => {
         if (typeof XLSX === 'undefined') return App.showToast('Excel engine loading...', 'err');
-        const rows = [['Template Name', 'Exercise', 'Default Sets', 'Default Reps', 'Default Weight (kg)', 'Muscle Group', 'Exercise Category', 'Default Duration (min)', 'Load Type', 'Bodyweight Contribution (%)', 'Default Hold (sec)', 'Notes']];
-        App.state.templates.forEach((t) => t.exercises.forEach((e) => {
-          const mode = e.loadMode || App.inferExerciseLoadMode(e.name);
-          const factor = mode === 'external' ? '' : Math.round(App.toNum(e.bodyweightFactor, App.defaultBodyweightFactor(e.name, mode)) * 100);
-          rows.push([t.name, e.name, e.sets, e.reps, e.weight, e.muscleGroup || '', e.category || '', e.duration || 10, mode, factor, e.holdSeconds || 0, '']);
-        }));
-        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Workout_Templates');
-        XLSX.writeFile(wb, 'FitWith_RD_Workout_Templates.xlsx');
-        App.showToast('Downloaded sample Excel template', 'ok');
+        const headers = ['Exercise', 'Sets', 'Reps', 'Weight (kg)'];
+        const rows = [
+          ['Incline Chest Press', 4, 10, 50],
+          ['Bench Tricep Dips', 3, 12, 0],
+          ['Band Assisted Pull-up', 3, 8, 20],
+          ['Wide Grip Dead Hang', 3, 30, 0],
+        ];
+        const exerciseSheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        exerciseSheet['!cols'] = [{ wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 15 }];
+        exerciseSheet['!autofilter'] = { ref: `A1:D${rows.length + 1}` };
+        const instructionsSheet = XLSX.utils.aoa_to_sheet([
+          ['Field', 'How to fill it in'],
+          ['Exercise', 'Required. Use one exercise per row.'],
+          ['Sets', 'Number of sets, matching the manual add form. Blank values default to 3; allowed range is 1-15.'],
+          ['Reps', 'Repetitions per set. For timed holds such as dead hangs, enter hold seconds instead.'],
+          ['Weight (kg)', 'Weight in kg. For assisted exercises this is assistance weight; for bodyweight exercises it is added load. Use 0 when none.'],
+          ['Automatic details', 'AI detects muscle group, category, load type, duration, bodyweight contribution, and calorie burn from the exercise name and entered values.'],
+          ['Offline fallback', 'If AI is unavailable, the app uses its built-in exercise classification and ACSM-style burn estimate.'],
+          ['Import behavior', 'One row creates one exercise in the selected workout session. The entered reps and weight are applied to each set.'],
+        ]);
+        instructionsSheet['!cols'] = [{ wch: 23 }, { wch: 105 }];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, exerciseSheet, 'Exercises');
+        XLSX.utils.book_append_sheet(wb, instructionsSheet, 'Instructions');
+        XLSX.writeFile(wb, 'FitWith_RD_Exercise_Import_Template.xlsx');
+        App.showToast('Downloaded exercise import template', 'ok');
       };
 
       const importExcelTemplates = (ev) => {
@@ -113,11 +130,26 @@ export default function registerExports(App) {
       };
 
       const exportBiometricsCSV = () => {
-        const rows = [['Date', 'Weight (kg)', 'Water (ml)', 'Steps', 'Sleep (hrs)']];
+        const rows = [['Date', 'Weight (kg)', 'Height (cm)', 'BMI (kg/m2)', 'Water (ml)', 'Steps', 'Sleep (hrs)']];
         const allKeys = Array.from(new Set([...Object.keys(App.state.weights), ...Object.keys(App.state.dailyLogs)])).sort();
-        allKeys.forEach((k) => { const v = App.state.dailyLogs[k]?.vitals || {}; rows.push([k, App.state.weights[k]?.weight ?? '', v.waterMl || 0, v.steps || 0, v.sleepHrs || 0]); });
+        allKeys.forEach((k) => {
+          const v = App.state.dailyLogs[k]?.vitals || {};
+          const weight = App.state.weights[k]?.weight ?? '';
+          const bmi = weight === '' ? null : App.calcBMI(weight);
+          rows.push([k, weight, weight === '' ? '' : App.state.settings.heightCm ?? '', bmi === null ? '' : bmi.toFixed(1), v.waterMl || 0, v.steps || 0, v.sleepHrs || 0]);
+        });
         downloadBlob(new Blob([toCSV(rows)], { type: 'text/csv' }), `FitWith_RD_Biometrics_${App.formatDateKey()}.csv`);
       };
 
-      Object.assign(App, { downloadBlob, toCSV, downloadSampleExcel, importExcelTemplates, exportLast7Days, exportMealsCSV, exportGymCSV, exportBiometricsCSV });
+      Object.assign(App, {
+        downloadBlob,
+        toCSV,
+        downloadExerciseImportTemplate,
+        downloadSampleExcel: downloadExerciseImportTemplate,
+        importExcelTemplates,
+        exportLast7Days,
+        exportMealsCSV,
+        exportGymCSV,
+        exportBiometricsCSV,
+      });
     }

@@ -75,6 +75,12 @@ export default function registerState(App) {
         return keys.length ? Number(state.weights[keys[keys.length - 1]].weight) : Number(state.settings.startWeight || 80);
       };
 
+      const calcBMI = (weightKg = getLatestWeight(), heightCm = state.settings.heightCm) => {
+        const weight = Number(weightKg), height = Number(heightCm);
+        if (!Number.isFinite(weight) || weight <= 0 || !Number.isFinite(height) || height < 50 || height > 250) return null;
+        return weight / ((height / 100) ** 2);
+      };
+
       const calcAutoTargets = (s = state.settings) => {
         const start = Number(s.startWeight) || 80, target = Number(s.targetWeight) || 80;
         const calories = Math.max(1200, Math.round(Number(s.dailyCalories) || 2100));
@@ -113,6 +119,6 @@ export default function registerState(App) {
       Object.assign(App, {
         formatDateKey, parseDateKey, shiftDateKey, uid, esc, toNum, state, charts, runtime,
         destroyCharts, isDark, applyTheme, syncDateInput, showToast, openModal, closeModal,
-        getDayLog, getLatestWeight, calcAutoTargets, saveLocal, loadLocal,
+        getDayLog, getLatestWeight, calcBMI, calcAutoTargets, saveLocal, loadLocal,
       });
     }
