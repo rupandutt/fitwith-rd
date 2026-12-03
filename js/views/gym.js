@@ -597,7 +597,9 @@ export function registerGym(App) {
               reps: ex.durationOnly ? 0 : ex.sets?.[0]?.reps || 10,
               weight: ex.sets?.[0]?.weight || 0,
               loadMode: ex.durationOnly ? 'external' : App.getExerciseLoadMode(ex),
-              bodyweightFactor: ex.durationOnly ? undefined : App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, App.getExerciseLoadMode(ex))),
+              ...(ex.durationOnly ? {} : {
+                bodyweightFactor: App.toNum(ex.bodyweightFactor, App.defaultBodyweightFactor(ex.name, App.getExerciseLoadMode(ex))),
+              }),
               holdSeconds: ex.sets?.[0]?.holdSeconds || 0,
               duration: ex.duration || 9,
               muscleGroup: ex.muscleGroup || '',

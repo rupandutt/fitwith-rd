@@ -166,7 +166,10 @@ export default function registerFirebase(App) {
           const fbApp = initializeApp(fbConfig);
           App.runtime.auth = getAuth(fbApp);
           try {
-            App.runtime.db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+            App.runtime.db = initializeFirestore(fbApp, {
+              ignoreUndefinedProperties: true,
+              localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+            });
           } catch { App.runtime.db = getFirestore(fbApp); }
           updateSyncUI('Connecting...', 'text-amberc', 'bg-amberc');
 
