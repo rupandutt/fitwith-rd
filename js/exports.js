@@ -8,25 +8,36 @@ export default function registerExports(App) {
 
       const downloadExerciseImportTemplate = () => {
         if (typeof XLSX === 'undefined') return App.showToast('Excel engine loading...', 'err');
-        const headers = ['Exercise', 'Sets', 'Reps', 'Weight (kg)'];
+        const headers = ['Exercise', 'Set', 'Reps', 'Weight (kg)'];
         const rows = [
-          ['Incline Chest Press', 4, 10, 50],
-          ['Bench Tricep Dips', 3, 12, 0],
-          ['Band Assisted Pull-up', 3, 8, 20],
-          ['Wide Grip Dead Hang', 3, 30, 0],
+          ['Incline Chest Press', 1, 12, 35],
+          ['Incline Chest Press', 2, 10, 40],
+          ['Incline Chest Press', 3, 8, 45],
+          ['Incline Chest Press', 4, 6, 50],
+          ['Bench Tricep Dips', 1, 12, 0],
+          ['Bench Tricep Dips', 2, 10, 0],
+          ['Bench Tricep Dips', 3, 8, 0],
+          ['Band Assisted Pull-up', 1, 8, 25],
+          ['Band Assisted Pull-up', 2, 8, 20],
+          ['Band Assisted Pull-up', 3, 6, 15],
+          ['Wide Grip Dead Hang', 1, 30, 0],
+          ['Wide Grip Dead Hang', 2, 25, 0],
+          ['Wide Grip Dead Hang', 3, 20, 0],
         ];
         const exerciseSheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
         exerciseSheet['!cols'] = [{ wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 15 }];
         exerciseSheet['!autofilter'] = { ref: `A1:D${rows.length + 1}` };
         const instructionsSheet = XLSX.utils.aoa_to_sheet([
           ['Field', 'How to fill it in'],
-          ['Exercise', 'Required. Use one exercise per row.'],
-          ['Sets', 'Number of sets, matching the manual add form. Blank values default to 3; allowed range is 1-15.'],
-          ['Reps', 'Repetitions per set. For timed holds such as dead hangs, enter hold seconds instead.'],
-          ['Weight (kg)', 'Weight in kg. For assisted exercises this is assistance weight; for bodyweight exercises it is added load. Use 0 when none.'],
-          ['Automatic details', 'AI detects muscle group, category, load type, duration, bodyweight contribution, and calorie burn from the exercise name and entered values.'],
+          ['Exercise', 'Required. Repeat the same exercise name on every set row; matching names are imported as one exercise.'],
+          ['Set', 'One row per set. Enter a unique set number from 1-15; if blank, row order is used. Sets are sorted by this number.'],
+          ['Reps', 'Repetitions for this set. For timed holds such as dead hangs, enter hold seconds instead.'],
+          ['Weight (kg)', 'Weight for this set. For assisted exercises this is assistance weight; for bodyweight exercises it is added load. Use 0 when none.'],
+          ['Different sets', 'Enter each set on its own row so reps and weight can vary. AI analyzes each unique exercise once using all its sets.'],
+          ['Automatic details', 'AI detects muscle group, category, load type, duration, bodyweight contribution, and calorie burn from the exercise name and set details.'],
           ['Offline fallback', 'If AI is unavailable, the app uses its built-in exercise classification and ACSM-style burn estimate.'],
-          ['Import behavior', 'One row creates one exercise in the selected workout session. The entered reps and weight are applied to each set.'],
+          ['Older templates', 'Existing files with one row per exercise and a Sets column remain supported; their Reps and Weight values are repeated for each set.'],
+          ['Import behavior', 'Rows with the same exercise name create one exercise in the selected workout session.'],
         ]);
         instructionsSheet['!cols'] = [{ wch: 23 }, { wch: 105 }];
         const wb = XLSX.utils.book_new();

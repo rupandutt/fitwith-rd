@@ -257,7 +257,7 @@ export function registerGym(App) {
           <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
             <div>
               <p class="text-xs font-semibold">Add multiple exercises from Excel</p>
-              <p class="text-[10px] text-muted">Enter Exercise, Sets, Reps, and Weight (kg); AI detects the remaining details.</p>
+              <p class="text-[10px] text-muted">Use one row per set; repeat the exercise name with that set's reps and weight. Matching names are grouped automatically.</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button id="btn-download-exercise-template" type="button" aria-label="Download sample exercise workbook" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">Sample .xlsx</button>
@@ -967,13 +967,59 @@ export function registerGym(App) {
         if (!sheetName || !wb.Sheets[sheetName]) throw new Error('Workbook has no exercise sheet');
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
         const readValue = (row, keys) => keys.map((key) => row[key]).find((value) => value !== undefined && value !== null && value !== '');
-        const readNumber = (row, keys, fallback) => App.toNum(readValue(row, keys), fallback);
-        const inputs = rows.map((row) => ({
-          name: String(readValue(row, ['Exercise', 'Exercise Name', 'Name']) || '').trim(),
-          sets: Math.max(1, Math.min(15, Math.round(readNumber(row, ['Sets'], 3)))),
-          reps: Math.max(1, Math.round(readNumber(row, ['Reps', 'Default Reps', 'reps'], 10))),
-          weight: Math.max(0, readNumber(row, ['Weight (kg)', 'Weight', 'WeightKg', 'Default Weight (kg)'], 0)),
-        })).filter((exercise) => exercise.name);
+        const headers = Object.keys(rows[0] || {});
+        const normalizeHeader = (value) => String(value).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        const setHeader = headers.find((header) => ['set', 'setnumber', 'setno'].includes(normalizeHeader(header)));
+        const grouped = new Map();
+        rows.forEach((row, rowIndex) => {
+          const rowNumber = rowIndex + 2;
+          const name = String(readValue(row, ['Exercise', 'Exercise Name', 'Name']) || '').trim();
+          const hasValues = Object.values(row).some((value) => value !== undefined && value !== null && value !== '');
+          if (!name) {
+            if (hasValues) throw new Error(`Exercise name is missing on worksheet row ${rowNumber}.`);
+            return;
+          }
+          const repsValue = readValue(row, ['Reps', 'Default Reps', 'reps']);
+          const repsNumber = Number(repsValue);
+          if (repsValue === undefined || !Number.isFinite(repsNumber) || repsNumber < 1) {
+            throw new Error(`Enter valid Reps on worksheet row ${rowNumber}.`);
+          }
+          const weightValue = readValue(row, ['Weight (kg)', 'Weight', 'WeightKg', 'Default Weight (kg)']);
+          const weight = weightValue === undefined ? 0 : Number(weightValue);
+          if (!Number.isFinite(weight) || weight < 0) throw new Error(`Enter a valid non-negative Weight (kg) on worksheet row ${rowNumber}.`);
+
+          const key = name.toLowerCase();
+          if (!grouped.has(key)) grouped.set(key, { name, setDetails: [] });
+          const exercise = grouped.get(key);
+          if (setHeader) {
+            const setValue = readValue(row, [setHeader]);
+            const setNumber = setValue === undefined ? exercise.setDetails.length + 1 : Number(setValue);
+            if (!Number.isInteger(setNumber) || setNumber < 1 || setNumber > 15) {
+              throw new Error(`Set must be a whole number from 1 to 15 on worksheet row ${rowNumber}.`);
+            }
+            if (exercise.setDetails.some((set) => set.setNumber === setNumber)) {
+              throw new Error(`Duplicate Set ${setNumber} for "${name}" on worksheet row ${rowNumber}.`);
+            }
+            exercise.setDetails.push({ setNumber, reps: Math.round(repsNumber), weight });
+          } else {
+            const setsValue = readValue(row, ['Sets', 'Set Count']);
+            const setCount = setsValue === undefined ? 3 : Number(setsValue);
+            if (!Number.isInteger(setCount) || setCount < 1 || setCount > 15) {
+              throw new Error(`Sets must be a whole number from 1 to 15 on worksheet row ${rowNumber}.`);
+            }
+            for (let setNumber = 1; setNumber <= setCount; setNumber++) {
+              exercise.setDetails.push({ setNumber: exercise.setDetails.length + 1, reps: Math.round(repsNumber), weight });
+            }
+          }
+          if (exercise.setDetails.length > 15) throw new Error(`"${name}" has more than 15 sets; split it into separate workout sessions.`);
+        });
+        const inputs = Array.from(grouped.values()).map((exercise) => ({
+          name: exercise.name,
+          sets: exercise.setDetails.length,
+          setDetails: exercise.setDetails
+            .sort((a, b) => a.setNumber - b.setNumber)
+            .map(({ reps, weight }) => ({ reps, weight })),
+        }));
         if (!inputs.length) throw new Error('No valid exercises found; the sheet needs an Exercise column.');
         if (typeof App.estimateExerciseImportDetailsAI !== 'function') throw new Error('Exercise auto-detection is unavailable.');
         showToast(`Analyzing ${inputs.length} exercise${inputs.length === 1 ? '' : 's'} with AI...`, 'info');
