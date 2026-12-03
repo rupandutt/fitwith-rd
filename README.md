@@ -9,6 +9,7 @@ A minimalist, offline-ready **Progressive Web App (PWA)** for tracking nutrition
 ### Nutrition & AI Food Vision
 - **Auto-Calculated Targets:** Automatically computes daily Protein, Carbs, and Fat goals from your Start Weight, Target Weight, and Daily Calories (`Cut`, `Bulk`, or `Maintenance` protocol).
 - **AI Macro Estimator & Camera Vision:** Type any meal for instant macro calculation or scan a plate directly with your camera via Gemini Flash (with offline fallback).
+- **Meal Notes & Photos:** Add optional preparation details and a compressed photo attachment to any logged meal.
 - **1-Tap Favorites:** Save frequently eaten meals for frictionless daily logging.
 
 ### Workouts & Auto-Muscle Intelligence

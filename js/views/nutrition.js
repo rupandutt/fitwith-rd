@@ -14,6 +14,8 @@ export function registerNutrition(App) {
     const dk = state.selectedDate;
     const day = App.getDayLog(dk);
     const targets = App.calcAutoTargets();
+    let mealPhoto = '';
+    let mealPhotoRequest = 0;
 
     const totals = day.meals.reduce(
       (acc, m) => ({
@@ -147,6 +149,23 @@ export function registerNutrition(App) {
               <input id="meal-fat" type="number" min="0" inputmode="numeric" placeholder="0" class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
             </div>
           </div>
+          <div class="space-y-3">
+            <div>
+              <label for="meal-note" class="block text-[11px] font-semibold text-muted mb-1">Additional details <span class="font-normal">(optional)</span></label>
+              <textarea id="meal-note" maxlength="500" rows="2" placeholder="Add ingredients, preparation details, or a note..." class="w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 resize-y"></textarea>
+            </div>
+            <div>
+              <label for="meal-photo-input" class="inline-flex cursor-pointer items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                <span>🖼️</span><span>Add a photo <span class="font-normal text-muted">(optional)</span></span>
+                <input id="meal-photo-input" type="file" accept="image/*" class="sr-only" />
+              </label>
+              <div id="meal-photo-preview" class="hidden mt-2 flex items-center gap-3 p-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <img id="meal-photo-preview-img" alt="Meal attachment preview" class="w-16 h-16 rounded-lg object-cover shrink-0 border border-black/10" />
+                <span class="text-xs text-muted flex-1">Photo attached</span>
+                <button id="btn-remove-meal-photo" type="button" class="px-2 py-1 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 rounded-lg">Remove</button>
+              </div>
+            </div>
+          </div>
           <div class="flex flex-wrap gap-2">
             <button id="btn-add-meal" type="button" class="px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">+ Log Meal</button>
             <button id="btn-save-fav" type="button" class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">★ Save as Favorite</button>
@@ -189,6 +208,8 @@ export function registerNutrition(App) {
                     <div class="text-xs text-muted mt-1">
                       <strong class="text-slate-700 dark:text-slate-200">${m.calories} kcal</strong> · P ${m.protein}g · C ${m.carbs}g · F ${m.fat}g
                     </div>
+                    ${m.note ? `<p class="text-xs text-muted mt-2 whitespace-pre-wrap break-words">${esc(m.note)}</p>` : ''}
+                    ${typeof m.photo === 'string' && /^data:image\/jpeg;base64,/.test(m.photo) ? `<img src="${esc(m.photo)}" alt="Photo of ${esc(m.name)}" class="mt-2 w-24 h-24 rounded-xl object-cover border border-slate-200 dark:border-slate-700" loading="lazy" />` : ''}
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                   <button type="button" data-meal-duplicate="${esc(m.id)}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted hover:bg-slate-100 dark:hover:bg-slate-800 transition">+1</button>
@@ -265,6 +286,49 @@ export function registerNutrition(App) {
 
     document.getElementById('food-camera-input')?.addEventListener('change', handleFileInput);
     document.getElementById('food-upload-input')?.addEventListener('change', handleFileInput);
+
+    document.getElementById('meal-photo-input')?.addEventListener('change', async (e) => {
+      const input = e.currentTarget;
+      const file = input.files?.[0];
+      if (!file) return;
+      const requestId = ++mealPhotoRequest;
+      mealPhoto = '';
+      document.getElementById('meal-photo-preview')?.classList.add('hidden');
+      document.getElementById('meal-photo-preview-img')?.removeAttribute('src');
+      const addMealButton = document.getElementById('btn-add-meal');
+      addMealButton.disabled = true;
+      addMealButton.textContent = 'Preparing photo...';
+      try {
+        let compressed = null;
+        for (const [maxDim, quality] of [[512, 0.62], [384, 0.55], [256, 0.48]]) {
+          compressed = await App.compressImageFile(file, maxDim, quality);
+          if (compressed.sizeKb <= 96) break;
+        }
+        if (!compressed || compressed.sizeKb > 96) throw new Error('Photo is too large to attach. Choose a smaller image.');
+        if (requestId !== mealPhotoRequest) return;
+        mealPhoto = compressed.previewUrl;
+        document.getElementById('meal-photo-preview-img').src = mealPhoto;
+        document.getElementById('meal-photo-preview').classList.remove('hidden');
+      } catch (err) {
+        if (requestId === mealPhotoRequest) showToast(err?.message || 'Could not prepare photo attachment', 'err');
+      } finally {
+        input.value = '';
+        if (requestId === mealPhotoRequest) {
+          addMealButton.disabled = false;
+          addMealButton.textContent = '+ Log Meal';
+        }
+      }
+    });
+
+    document.getElementById('btn-remove-meal-photo')?.addEventListener('click', () => {
+      mealPhotoRequest++;
+      mealPhoto = '';
+      document.getElementById('meal-photo-preview')?.classList.add('hidden');
+      document.getElementById('meal-photo-preview-img')?.removeAttribute('src');
+      const addMealButton = document.getElementById('btn-add-meal');
+      addMealButton.disabled = false;
+      addMealButton.textContent = '+ Log Meal';
+    });
 
     // Desktop Live Webcam Modal
     document.getElementById('btn-desktop-camera')?.addEventListener('click', async () => {
@@ -361,6 +425,8 @@ export function registerNutrition(App) {
         id: App.uid('meal'),
         category: document.getElementById('meal-cat')?.value || 'Meal',
         name,
+        note: document.getElementById('meal-note')?.value.trim() || '',
+        ...(mealPhoto ? { photo: mealPhoto } : {}),
         calories: Math.max(0, Math.round(App.toNum(document.getElementById('meal-cal')?.value, 0))),
         protein: Math.max(0, Math.round(App.toNum(document.getElementById('meal-pro')?.value, 0))),
         carbs: Math.max(0, Math.round(App.toNum(document.getElementById('meal-carb')?.value, 0))),
@@ -373,10 +439,17 @@ export function registerNutrition(App) {
     });
 
     document.getElementById('btn-clear-meal')?.addEventListener('click', () => {
-      ['meal-name', 'meal-cal', 'meal-pro', 'meal-carb', 'meal-fat'].forEach((id) => {
+      ['meal-name', 'meal-note', 'meal-cal', 'meal-pro', 'meal-carb', 'meal-fat'].forEach((id) => {
         document.getElementById(id).value = '';
       });
+      mealPhotoRequest++;
+      mealPhoto = '';
+      const addMealButton = document.getElementById('btn-add-meal');
+      addMealButton.disabled = false;
+      addMealButton.textContent = '+ Log Meal';
       document.getElementById('meal-cat').selectedIndex = 0;
+      document.getElementById('meal-photo-preview')?.classList.add('hidden');
+      document.getElementById('meal-photo-preview-img')?.removeAttribute('src');
       document.getElementById('vision-preview-box')?.classList.add('hidden');
       const preview = document.getElementById('vision-preview-img');
       if (preview) preview.removeAttribute('src');
