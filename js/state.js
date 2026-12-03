@@ -60,11 +60,11 @@ export default function registerState(App) {
 
       const getDayLog = (dateKey) => {
         if (!state.dailyLogs[dateKey]) {
-          state.dailyLogs[dateKey] = { meals: [], gym: { status: 'unlogged', duration: 0, notes: '', exercises: [] }, vitals: { waterMl: 0, steps: 0, sleepHrs: 0 } };
+          state.dailyLogs[dateKey] = { meals: [], gym: { status: 'unlogged', duration: 0, exercises: [] }, vitals: { waterMl: 0, steps: 0, sleepHrs: 0 } };
         }
         const log = state.dailyLogs[dateKey];
         log.meals ||= [];
-        log.gym ||= { status: 'unlogged', duration: 0, notes: '', exercises: [] };
+        log.gym ||= { status: 'unlogged', duration: 0, exercises: [] };
         log.gym.exercises ||= [];
         log.vitals ||= { waterMl: 0, steps: 0, sleepHrs: 0 };
         return log;
@@ -102,7 +102,12 @@ export default function registerState(App) {
             settings: state.settings, dailyLogs: state.dailyLogs,
             weights: state.weights, templates: state.templates, favorites: state.favorites,
           }));
-        } catch {}
+          return true;
+        } catch (error) {
+          console.error('Could not save app data locally', error);
+          showToast('Could not save locally. Free up device storage and try again.', 'err');
+          return false;
+        }
       };
       const loadLocal = () => {
         try {

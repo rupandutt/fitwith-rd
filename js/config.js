@@ -3,7 +3,7 @@
 window.__FITWITH_CONFIG__ = {
   appId: 'fitwith-rd-prod',
   aiProxyUrl: '/api/ai',
-  creator: { name: 'Rupan Dutta', instagram: '@aghori_banda', email: 'duttard27@gmail.com' },
+  creator: { name: 'Rupan Dutta', instagram: '@aghori_banda', youtube: '@vibewithrd', email: 'duttard27@gmail.com' },
   firebaseConfig: {
     apiKey: 'AIzaSyBh4pB3Our96STUwpCCXKbz8HzzxZPuiHI',
     authDomain: 'fitwith-rd.firebaseapp.com',

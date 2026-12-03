@@ -72,7 +72,11 @@ export default function registerBoot(App) {
         <div class="space-y-3 text-xs text-muted leading-relaxed">
           <p><strong class="text-ink">Informational Tracking Tool Only:</strong> Auto-calculated macros, adaptive calorie suggestions, AI food vision macros, and ACSM MET workout burn values are physiological estimates.</p>
           <p>FitWith_RD does not provide medical advice or diagnosis. Consult a physician or registered dietitian before making major diet or training changes.</p>
-          <p class="pt-2 border-t border-line">Built by <strong class="text-ink">Rupan Dutta</strong> (<a href="https://instagram.com/aghori_banda" target="_blank" rel="noopener noreferrer" class="text-brand hover:underline">@aghori_banda</a>)</p>
+          <p class="pt-2 border-t border-line">
+            Built by <strong class="text-ink">Rupan Dutta</strong>
+            (<a href="https://instagram.com/aghori_banda" target="_blank" rel="noopener noreferrer" class="text-brand hover:underline">Instagram</a>
+            · <a href="https://www.youtube.com/@vibewithrd" target="_blank" rel="noopener noreferrer" class="text-[#FF0000] hover:underline">YouTube</a>)
+          </p>
         </div>`));
 
       document.getElementById('btn-footer-install')?.addEventListener('click', () => App.openModal('Install FitWith_RD (PWA)', `

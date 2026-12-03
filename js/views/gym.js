@@ -172,11 +172,6 @@ export function registerGym(App) {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-2 border-t border-slate-200 dark:border-slate-800">
-            <label for="gym-session-notes" class="sm:col-span-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Session Notes</label>
-            <input id="gym-session-notes" type="text" maxlength="500" value="${esc(day.gym.notes || '')}" placeholder="How did the session go?" class="sm:col-span-10 w-full rounded-xl px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
-          </div>
-
           <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-[11px] font-bold uppercase tracking-wider text-muted">Saved Templates (Appends Below Existing Exercises)</span>
@@ -516,11 +511,6 @@ export function registerGym(App) {
       persistDay(dk, day);
     });
 
-    document.getElementById('gym-session-notes')?.addEventListener('input', (e) => {
-      day.gym.notes = e.target.value;
-      persistDay(dk, day);
-    });
-
     // Templates APPEND to bottom without deleting manually added exercises
     main.querySelectorAll('[data-load-tpl]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -675,11 +665,12 @@ export function registerGym(App) {
           Object.assign(ex, App.calcExerciseBurnMET(ex));
         }
 
-        day.gym.exercises.unshift(ex);
+        const targetDay = App.getDayLog(dk);
+        targetDay.gym.exercises.unshift(ex);
         state._expandedExIds[ex.id] = true;
-        if (day.gym.status === 'unlogged') day.gym.status = 'completed';
-        syncSessionDuration(day);
-        persistDay(dk, day);
+        if (targetDay.gym.status === 'unlogged') targetDay.gym.status = 'completed';
+        syncSessionDuration(targetDay);
+        persistDay(dk, targetDay);
         showToast(
           durationOnly
             ? `Added "${ex.name}" (${ex.duration} min, ~${ex.caloriesBurned} kcal)${usedFallback ? ' using local estimates' : ''}`
@@ -943,7 +934,7 @@ export function registerGym(App) {
           holdSeconds: App.getExerciseLoadMode(ex) === 'timed-hold' ? (last.holdSeconds || 30) : undefined,
           done: false,
         });
-        ex.duration = Math.max(1, Math.round(App.toNum(ex.duration, 9)) + 3);
+        ex.duration = ex.sets.length * 3;
         recalcBurnIfAuto(ex);
         syncSessionDuration(day);
         persistDay(dk, day);
@@ -957,7 +948,7 @@ export function registerGym(App) {
         const ex = day.gym.exercises.find((x) => x.id === exId);
         if (!ex || ex.sets.length <= 1) return showToast('Keep at least 1 set (or delete exercise)', 'err');
         ex.sets.splice(Number(si), 1);
-        ex.duration = Math.max(2, Math.round(App.toNum(ex.duration, 9)) - 3);
+        ex.duration = ex.sets.length * 3;
         recalcBurnIfAuto(ex);
         syncSessionDuration(day);
         persistDay(dk, day);
@@ -1124,11 +1115,13 @@ export function registerGym(App) {
         const imported = detection.exercises.map((exercise) => App.ensureExerciseDefaults({
           ...exercise,
           id: App.uid('ex'),
+          duration: exercise.durationOnly ? exercise.duration : (exercise.sets?.length || 0) * 3,
         }));
+        const targetDay = App.getDayLog(dk);
         imported.forEach((ex) => { state._expandedExIds[ex.id] = true; });
-        day.gym.exercises.push(...imported);
-        syncSessionDuration(day);
-        persistDay(dk, day);
+        targetDay.gym.exercises.push(...imported);
+        syncSessionDuration(targetDay);
+        persistDay(dk, targetDay);
         showToast(
           detection.usedFallback
             ? `Imported ${imported.length} exercises; some details used local estimates because AI was unavailable.`

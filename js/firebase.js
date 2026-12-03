@@ -3,6 +3,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebas
     import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, deleteDoc, collection, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 export default function registerFirebase(App) {
+      const pendingDocWrites = new Set();
+      const docKey = (userId, col, id) => `${userId || 'local'}:${col}/${id}`;
+
       const hasRealFirebase = () => {
         const cfg = App.DEPLOY_CFG?.firebaseConfig;
         return Boolean(cfg?.apiKey && cfg.apiKey !== 'PASTE_YOUR_FIREBASE_API_KEY');
@@ -81,10 +84,48 @@ export default function registerFirebase(App) {
       };
 
       const persistDoc = async (col, id, data) => {
-        App.saveLocal();
         const { db, currentUser } = App.runtime;
-        if (!db || !currentUser) return;
-        try { await setDoc(doc(db, 'artifacts', App.APP_ID, 'users', currentUser.uid, col, id), data); } catch {}
+        const key = docKey(currentUser?.uid, col, id);
+        const updatedAt = Math.max(Date.now(), (Number(data?._updatedAt) || 0) + 1);
+        const payload = { ...data, _updatedAt: updatedAt };
+        if (data && typeof data === 'object') data._updatedAt = updatedAt;
+        pendingDocWrites.add(key);
+        App.saveLocal();
+        if (!db || !currentUser) {
+          pendingDocWrites.delete(key);
+          return true;
+        }
+        try {
+          await setDoc(doc(db, 'artifacts', App.APP_ID, 'users', currentUser.uid, col, id), payload);
+          return true;
+        } catch (error) {
+          console.error(`Could not sync ${col}/${id}`, error);
+          App.showToast(`Cloud sync failed; local changes are saved. ${error?.message || ''}`.trim(), 'err');
+          return false;
+        } finally {
+          pendingDocWrites.delete(key);
+        }
+      };
+
+      const mergeSnapshotCollection = (col, snap, userId) => {
+        let changed = false;
+        snap.forEach((snapshotDoc) => {
+          const id = snapshotDoc.id;
+          const key = docKey(userId, col, id);
+          if (pendingDocWrites.has(key)) return;
+          const remote = snapshotDoc.data();
+          const local = App.state[col]?.[id];
+          if (local && (Number(local._updatedAt) || 0) > (Number(remote._updatedAt) || 0)) {
+            persistDoc(col, id, local);
+            return;
+          }
+          App.state[col][id] = remote;
+          changed = true;
+        });
+        if (changed) {
+          App.saveLocal();
+          App.renderView();
+        }
       };
 
       const removeDoc = async (col, id) => {
@@ -145,7 +186,7 @@ export default function registerFirebase(App) {
                 }
               }),
               onSnapshot(collection(db, ...base, 'dailyLogs'), (snap) => {
-                snap.forEach((d) => { App.state.dailyLogs[d.id] = d.data(); }); App.saveLocal(); App.renderView();
+                mergeSnapshotCollection('dailyLogs', snap, user.uid);
               }),
               onSnapshot(collection(db, ...base, 'weights'), (snap) => {
                 const next = {}; snap.forEach((d) => { next[d.id] = d.data(); });
