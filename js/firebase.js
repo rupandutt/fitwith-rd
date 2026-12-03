@@ -184,7 +184,7 @@ export default function registerFirebase(App) {
             App.runtime.unsubs.push(
               onSnapshot(doc(db, ...base, 'settings', 'main'), (snap) => {
                 if (snap.exists()) {
-                  App.state.settings = { ...App.DEFAULT_SETTINGS, ...snap.data(), modules: { ...App.DEFAULT_SETTINGS.modules, ...(snap.data().modules || {}) } };
+                  App.state.settings = App.normalizeSettings(snap.data());
                   App.applyTheme(); App.saveLocal(); App.renderView();
                 }
               }),

@@ -147,6 +147,7 @@ export default function registerOverview(App) {
         document.getElementById('btn-apply-adaptive')?.addEventListener('click', async () => {
           if (!debrief.adaptive) return;
           state.settings.dailyCalories = Math.max(1200, Number(state.settings.dailyCalories) + debrief.adaptive.deltaKcal);
+          state.settings.dailyCaloriesManual = true;
           await persistDoc('settings', 'main', state.settings);
           App.showToast(`Daily calories updated to ${state.settings.dailyCalories} kcal & macros recalculated`, 'ok'); renderView();
         });

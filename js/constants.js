@@ -6,13 +6,20 @@ export default function registerConstants(App) {
       const MUSCLE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Legs', 'Core', 'Cardio', 'Full Body'];
       const EXERCISE_CATEGORIES = ['Compound Push', 'Compound Pull', 'Lower Body', 'Isolation', 'Core / Stability', 'Cardio / Conditioning'];
       const MEAL_CATS = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Pre/Post Workout'];
+      const GOAL_PROFILES = {
+        fat_loss_muscle: { label: 'Losing weight from muscle & fat', info: 'Calorie Deficit', proteinMultiplier: 1.2 },
+        fat_loss_high_protein: { label: 'Losing more fat and less from muscle', info: 'Calorie Deficit + High Protein Diet', proteinMultiplier: 1.6 },
+        fat_loss_muscle_building: { label: 'Losing fat and building muscle', info: 'Calorie Deficit + High Protein Diet + Lifting Weights', proteinMultiplier: 1.6 },
+      };
       const MUSCLE_COLORS = {
         Chest: '#F43F5E', Back: '#0EA5E9', Shoulders: '#F59E0B', Biceps: '#8B5CF6',
         Triceps: '#EC4899', Legs: '#10B981', Core: '#14B8A6', Cardio: '#EF4444', 'Full Body': '#6366F1',
       };
       const DEFAULT_SETTINGS = {
         startWeight: 82.0, targetWeight: 74.0, dailyCalories: 2100,
-        heightCm: null,
+        heightCm: null, age: null, sex: 'unspecified', activityLevel: 'moderate',
+        goalProfile: 'fat_loss_muscle', targetWeightManual: false, dailyCaloriesManual: false,
+        manualMacros: { protein: null, carbs: null, fat: null },
         weighInDay: 0, waterBottleMl: 750, waterGoalBottles: 4, stepsGoal: 9000, sleepGoal: 7.5,
         modules: { water: true, steps: true, sleep: true }, theme: 'light',
       };
@@ -46,6 +53,6 @@ export default function registerConstants(App) {
       ];
       Object.assign(App, {
         STORAGE_KEY, DEPLOY_CFG, APP_ID, DAYS_OF_WEEK, MUSCLE_GROUPS, EXERCISE_CATEGORIES,
-        MEAL_CATS, MUSCLE_COLORS, DEFAULT_SETTINGS, DEFAULT_TEMPLATES, DEFAULT_FAVORITES,
+        MEAL_CATS, GOAL_PROFILES, MUSCLE_COLORS, DEFAULT_SETTINGS, DEFAULT_TEMPLATES, DEFAULT_FAVORITES,
       });
     }

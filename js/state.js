@@ -75,25 +75,87 @@ export default function registerState(App) {
         return keys.length ? Number(state.weights[keys[keys.length - 1]].weight) : Number(state.settings.startWeight || 80);
       };
 
+      const normalizeSettings = (input = {}) => {
+        const saved = input && typeof input === 'object' ? input : {};
+        const hasSavedTarget = Object.prototype.hasOwnProperty.call(saved, 'targetWeight');
+        const hasSavedCalories = Object.prototype.hasOwnProperty.call(saved, 'dailyCalories');
+        const validSex = ['female', 'male', 'unspecified'].includes(saved.sex) ? saved.sex : App.DEFAULT_SETTINGS.sex;
+        const validActivity = ['sedentary', 'light', 'moderate', 'very', 'extra'].includes(saved.activityLevel)
+          ? saved.activityLevel
+          : App.DEFAULT_SETTINGS.activityLevel;
+        const validGoal = Object.prototype.hasOwnProperty.call(App.GOAL_PROFILES, saved.goalProfile)
+          ? saved.goalProfile
+          : App.DEFAULT_SETTINGS.goalProfile;
+        return {
+          ...App.DEFAULT_SETTINGS,
+          ...saved,
+          sex: validSex,
+          activityLevel: validActivity,
+          goalProfile: validGoal,
+          targetWeightManual: typeof saved.targetWeightManual === 'boolean' ? saved.targetWeightManual : hasSavedTarget,
+          dailyCaloriesManual: typeof saved.dailyCaloriesManual === 'boolean' ? saved.dailyCaloriesManual : hasSavedCalories,
+          modules: { ...App.DEFAULT_SETTINGS.modules, ...(saved.modules || {}) },
+          manualMacros: { ...App.DEFAULT_SETTINGS.manualMacros, ...(saved.manualMacros || {}) },
+        };
+      };
+
       const calcBMI = (weightKg = getLatestWeight(), heightCm = state.settings.heightCm) => {
         const weight = Number(weightKg), height = Number(heightCm);
         if (!Number.isFinite(weight) || weight <= 0 || !Number.isFinite(height) || height < 50 || height > 250) return null;
         return weight / ((height / 100) ** 2);
       };
 
+      const calcSuggestedTargetWeight = (s = state.settings) => {
+        const currentWeight = Number(s.startWeight);
+        const age = Number(s.age);
+        if (!Number.isFinite(currentWeight) || currentWeight < 25 || currentWeight > 350) return null;
+        if (Number.isFinite(age) && age > 0 && age < 18) return null;
+        return Number(Math.max(25, currentWeight * 0.9).toFixed(1));
+      };
+
+      const estimateDailyCalories = (s = state.settings) => {
+        const weight = Number(s.startWeight), height = Number(s.heightCm), age = Number(s.age);
+        const activityFactors = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725, extra: 1.9 };
+        const activityFactor = activityFactors[s.activityLevel];
+        if (!Number.isFinite(weight) || weight < 25 || weight > 350 ||
+            !Number.isFinite(height) || height < 100 || height > 250 ||
+            !Number.isInteger(age) || age < 18 || age > 100 || !activityFactor) return null;
+
+        const sexAdjustment = s.sex === 'male' ? 5 : s.sex === 'female' ? -161 : -78;
+        const bmr = (10 * weight) + (6.25 * height) - (5 * age) + sexAdjustment;
+        const maintenance = bmr * activityFactor;
+        if (maintenance <= 1200) return null;
+        const deficit = Math.min(500, maintenance * 0.15);
+        return Math.max(1200, Math.round((maintenance - deficit) / 50) * 50);
+      };
+
       const calcAutoTargets = (s = state.settings) => {
-        const start = Number(s.startWeight) || 80, target = Number(s.targetWeight) || 80;
-        const calories = Math.max(1200, Math.round(Number(s.dailyCalories) || 2100));
+        const start = Number(s.startWeight) || 80;
+        const suggestedTarget = s.targetWeightManual === false ? calcSuggestedTargetWeight(s) : null;
+        const target = Number(suggestedTarget ?? s.targetWeight) || 80;
+        const estimatedCalories = s.dailyCaloriesManual === false ? estimateDailyCalories(s) : null;
+        const calories = Math.max(1200, Math.round(Number(estimatedCalories ?? s.dailyCalories) || 2100));
         let phase = 'MAINTENANCE';
         if (target < start - 0.5) phase = 'CUT';
         else if (target > start + 0.5) phase = 'BULK';
         const refWeight = phase === 'CUT' ? target : getLatestWeight();
-        const proMult = phase === 'CUT' ? 2.1 : phase === 'BULK' ? 1.9 : 1.8;
+        const goalProfile = App.GOAL_PROFILES[s.goalProfile];
+        const proMult = phase === 'CUT' ? (goalProfile?.proteinMultiplier || 1.2) : phase === 'BULK' ? 1.9 : 1.8;
         const fatPct = phase === 'CUT' ? 0.25 : 0.27;
-        const protein = Math.min(Math.round((calories * 0.42) / 4), Math.max(80, Math.round(refWeight * proMult)));
+        const autoProtein = Math.min(Math.round((calories * 0.42) / 4), Math.max(50, Math.round(refWeight * proMult)));
         const fat = Math.max(35, Math.round((calories * fatPct) / 9));
-        const carbs = Math.max(40, Math.round((calories - protein * 4 - fat * 9) / 4));
-        return { calories, protein, carbs, fat, phase };
+        const carbs = Math.max(40, Math.round((calories - autoProtein * 4 - fat * 9) / 4));
+        const manualMacros = s.manualMacros || {};
+        const useManual = (key, fallback) => {
+          const value = Number(manualMacros[key]);
+          return manualMacros[key] !== null && manualMacros[key] !== undefined && Number.isFinite(value) && value >= 0
+            ? Math.round(value)
+            : fallback;
+        };
+        return {
+          calories, protein: useManual('protein', autoProtein), carbs: useManual('carbs', carbs),
+          fat: useManual('fat', fat), phase, targetWeight: target,
+        };
       };
 
       const saveLocal = () => {
@@ -113,7 +175,7 @@ export default function registerState(App) {
         try {
           const raw = localStorage.getItem(App.STORAGE_KEY); if (!raw) return;
           const p = JSON.parse(raw);
-          if (p.settings) state.settings = { ...App.DEFAULT_SETTINGS, ...p.settings, modules: { ...App.DEFAULT_SETTINGS.modules, ...(p.settings.modules || {}) } };
+          if (p.settings) state.settings = normalizeSettings(p.settings);
           if (p.dailyLogs) state.dailyLogs = p.dailyLogs;
           if (p.weights) state.weights = p.weights;
           if (Array.isArray(p.templates) && p.templates.length) state.templates = p.templates;
@@ -124,6 +186,7 @@ export default function registerState(App) {
       Object.assign(App, {
         formatDateKey, parseDateKey, shiftDateKey, uid, esc, toNum, state, charts, runtime,
         destroyCharts, isDark, applyTheme, syncDateInput, showToast, openModal, closeModal,
-        getDayLog, getLatestWeight, calcBMI, calcAutoTargets, saveLocal, loadLocal,
+        getDayLog, getLatestWeight, calcBMI, calcAutoTargets, calcSuggestedTargetWeight, estimateDailyCalories,
+        normalizeSettings, saveLocal, loadLocal,
       });
     }
