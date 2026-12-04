@@ -27,6 +27,16 @@ export default function registerState(App) {
       const charts = {};
       const runtime = { db: null, auth: null, currentUser: null, deferredInstallPrompt: null, activeStream: null, unsubs: [] };
 
+      let activeStorageScope = 'guest';
+      const getStorageKey = (scope = activeStorageScope) =>
+        `${App.STORAGE_KEY}:${encodeURIComponent(scope || 'guest')}`;
+      const resetUserData = () => {
+        state.settings = structuredClone(App.DEFAULT_SETTINGS);
+        state.dailyLogs = {};
+        state.weights = {};
+        state.templates = structuredClone(App.DEFAULT_TEMPLATES);
+        state.favorites = structuredClone(App.DEFAULT_FAVORITES);
+      };
       const destroyCharts = () => Object.keys(charts).forEach((k) => { try { charts[k]?.destroy(); } catch {} delete charts[k]; });
       const isDark = () => state.settings.theme === 'dark';
       const applyTheme = () => {
@@ -192,7 +202,7 @@ export default function registerState(App) {
 
       const saveLocal = () => {
         try {
-          localStorage.setItem(App.STORAGE_KEY, JSON.stringify({
+          localStorage.setItem(getStorageKey(), JSON.stringify({
             settings: state.settings, dailyLogs: state.dailyLogs,
             weights: state.weights, templates: state.templates, favorites: state.favorites,
           }));
@@ -203,16 +213,33 @@ export default function registerState(App) {
           return false;
         }
       };
-      const loadLocal = () => {
+      const clearLocal = (scope = activeStorageScope) => {
+        localStorage.removeItem(getStorageKey(scope));
+      };
+      const loadLocal = (scope = 'guest', options = {}) => {
+        activeStorageScope = scope || 'guest';
+        resetUserData();
         try {
-          const raw = localStorage.getItem(App.STORAGE_KEY); if (!raw) return;
+          let raw = localStorage.getItem(getStorageKey());
+          let legacyCache = false;
+          if (!raw && options.migrateLegacy === true) {
+            raw = localStorage.getItem(App.STORAGE_KEY);
+            legacyCache = Boolean(raw);
+          }
+          if (!raw) return;
           const p = JSON.parse(raw);
           if (p.settings) state.settings = normalizeSettings(p.settings);
           if (p.dailyLogs) state.dailyLogs = p.dailyLogs;
           if (p.weights) state.weights = p.weights;
           if (Array.isArray(p.templates) && p.templates.length) state.templates = p.templates;
           if (Array.isArray(p.favorites)) state.favorites = p.favorites;
-        } catch {}
+          if (legacyCache) {
+            localStorage.setItem(getStorageKey(), raw);
+            localStorage.removeItem(App.STORAGE_KEY);
+          }
+        } catch (error) {
+          console.error('Could not load local app data', error);
+        }
       };
 
       Object.assign(App, {
@@ -220,6 +247,6 @@ export default function registerState(App) {
         destroyCharts, isDark, applyTheme, syncDateInput, showToast, openModal, closeModal,
         getDayLog, getLatestWeight, calcBMI, calcAutoTargets, calcSuggestedTargetWeight,
         estimateMaintenanceCalories, calculateGoalCalories, isCalorieProfileComplete,
-        normalizeSettings, saveLocal, loadLocal,
+        normalizeSettings, saveLocal, clearLocal, loadLocal, resetUserData,
       });
     }

@@ -41,9 +41,21 @@ export default function registerFirebase(App) {
         if (!App.runtime.auth) return;
         try {
           await signOut(App.runtime.auth);
+          if (App.runtime.currentUser) {
+            App.runtime.unsubs.forEach((unsubscribe) => { try { unsubscribe(); } catch {} });
+            App.runtime.unsubs = [];
+            App.runtime.currentUser = null;
+            App.loadLocal('guest');
+            App.applyTheme();
+            App.syncDateInput();
+          }
+          App.updateSyncUI('Local Ready');
           App.showToast('Signed out', 'info');
           App.renderView();
-        } catch {}
+        } catch (error) {
+          console.error('Could not sign out', error);
+          App.showToast(error?.message?.replace('Firebase: ', '') || 'Could not sign out. Please try again.', 'err');
+        }
       };
 
       const openAuthModal = () => {
@@ -147,11 +159,9 @@ export default function registerFirebase(App) {
           }
           try { await deleteDoc(doc(db, ...base, 'settings', 'main')); } catch {}
         }
+        App.clearLocal();
         localStorage.removeItem(App.STORAGE_KEY);
-        App.state.settings = structuredClone(App.DEFAULT_SETTINGS);
-        App.state.dailyLogs = {}; App.state.weights = {};
-        App.state.templates = structuredClone(App.DEFAULT_TEMPLATES);
-        App.state.favorites = structuredClone(App.DEFAULT_FAVORITES);
+        App.resetUserData();
         App.applyTheme();
       };
 
@@ -161,7 +171,12 @@ export default function registerFirebase(App) {
           if (hasRealFirebase()) fbConfig = App.DEPLOY_CFG.firebaseConfig;
           else if (typeof __firebase_config !== 'undefined') fbConfig = JSON.parse(__firebase_config);
         } catch {}
-        if (!fbConfig) { updateSyncUI('Local Ready'); return; }
+        if (!fbConfig) {
+          App.loadLocal('guest', { migrateLegacy: true });
+          App.applyTheme();
+          updateSyncUI('Local Ready');
+          return;
+        }
         try {
           const fbApp = initializeApp(fbConfig);
           App.runtime.auth = getAuth(fbApp);
@@ -173,33 +188,49 @@ export default function registerFirebase(App) {
           } catch { App.runtime.db = getFirestore(fbApp); }
           updateSyncUI('Connecting...', 'text-amberc', 'bg-amberc');
 
+          let authStateResolved = false;
           onAuthStateChanged(App.runtime.auth, (user) => {
+            const previousUid = App.runtime.currentUser?.uid || null;
+            const nextUid = user?.uid || null;
+            const identityChanged = !authStateResolved || previousUid !== nextUid;
             App.runtime.unsubs.forEach((u) => { try { u(); } catch {} });
             App.runtime.unsubs = [];
             App.runtime.currentUser = user;
+            if (identityChanged) {
+              App.loadLocal(user ? `user:${user.uid}` : 'guest');
+              App.applyTheme();
+              App.syncDateInput();
+            }
+            authStateResolved = true;
             if (!user) { updateSyncUI('Local Ready'); App.renderView(); return; }
             updateSyncUI(user.isAnonymous ? 'Cloud Synced' : 'Account Synced');
             const db = App.runtime.db;
             const base = ['artifacts', App.APP_ID, 'users', user.uid];
+            const isCurrentUser = () => App.runtime.currentUser?.uid === user.uid;
             App.runtime.unsubs.push(
               onSnapshot(doc(db, ...base, 'settings', 'main'), (snap) => {
+                if (!isCurrentUser()) return;
                 if (snap.exists()) {
                   App.state.settings = App.normalizeSettings(snap.data());
                   App.applyTheme(); App.saveLocal(); App.renderView();
                 }
               }),
               onSnapshot(collection(db, ...base, 'dailyLogs'), (snap) => {
+                if (!isCurrentUser()) return;
                 mergeSnapshotCollection('dailyLogs', snap, user.uid);
               }),
               onSnapshot(collection(db, ...base, 'weights'), (snap) => {
+                if (!isCurrentUser()) return;
                 const next = {}; snap.forEach((d) => { next[d.id] = d.data(); });
                 if (Object.keys(next).length) { App.state.weights = next; App.saveLocal(); App.renderView(); }
               }),
               onSnapshot(collection(db, ...base, 'templates'), (snap) => {
+                if (!isCurrentUser()) return;
                 const arr = []; snap.forEach((d) => arr.push({ id: d.id, ...d.data() }));
                 if (arr.length) { App.state.templates = arr; App.saveLocal(); App.renderView(); }
               }),
               onSnapshot(collection(db, ...base, 'favorites'), (snap) => {
+                if (!isCurrentUser()) return;
                 const arr = []; snap.forEach((d) => arr.push({ id: d.id, ...d.data() }));
                 if (arr.length) { App.state.favorites = arr; App.saveLocal(); App.renderView(); }
               }),
@@ -211,7 +242,12 @@ export default function registerFirebase(App) {
           } else if (!hasRealFirebase()) {
             signInAnonymously(App.runtime.auth).catch(() => {});
           }
-        } catch { updateSyncUI('Local Ready'); }
+        } catch (error) {
+          console.error('Could not initialize cloud sync', error);
+          App.loadLocal('guest');
+          App.applyTheme();
+          updateSyncUI('Local Ready');
+        }
       };
 
       Object.assign(App, { hasRealFirebase, updateSyncUI, signInGoogle, signOutUser, openAuthModal, persistDoc, removeDoc, deleteAllUserData, initCloudSync });

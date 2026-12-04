@@ -74,8 +74,8 @@ export default function registerBoot(App) {
         <div class="space-y-3 text-xs text-muted leading-relaxed">
           <p><strong class="text-ink">Your fitness data stays strictly yours.</strong> FitWith_RD uses local-first caching with zero ad trackers.</p>
           <ul class="list-disc pl-5 space-y-1.5">
-            <li><strong>Local Storage:</strong> Meals, workouts, weekly weigh-ins, and vitals cache privately on your device for offline gym use.</li>
-            <li><strong>Private Cloud Sync:</strong> When signed in, records are isolated per user ID via strict Firestore Security Rules.</li>
+            <li><strong>Local Storage:</strong> Meals, workouts, weigh-ins, and vitals are cached separately for each signed-in account and separately for local guest use, supporting offline access.</li>
+            <li><strong>Private Cloud Sync:</strong> When signed in, records are isolated per user ID via Firestore Security Rules. Signing out hides that account's data from the active app; it does not delete cloud records.</li>
             <li><strong>AI Processing:</strong> Meal text, food photos, and exercise names are sent only when you press an AI button.</li>
           </ul>
           <p class="pt-2 border-t border-line">Contact: <a href="mailto:duttard27@gmail.com" class="text-skyc hover:underline">duttard27@gmail.com</a></p>
@@ -118,5 +118,5 @@ export default function registerBoot(App) {
       window.addEventListener('keydown', (e) => { if (e.key === 'Escape') App.closeModal(); });
       const fy = document.getElementById('footer-year'); if (fy) fy.textContent = String(new Date().getFullYear());
 
-      App.loadLocal(); App.applyTheme(); App.syncDateInput(); App.initCloudSync(); App.renderView();
+      App.applyTheme(); App.syncDateInput(); App.initCloudSync(); App.renderView();
     }
