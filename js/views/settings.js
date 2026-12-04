@@ -1,7 +1,13 @@
 export default function registerSettings(App) {
+      const lowCalorieThreshold = (sex) => sex === 'male' ? 1500 : sex === 'female' ? 1200 : Infinity;
+      const isLowCalorieTarget = (calories, sex) => Number.isFinite(Number(calories)) && Number(calories) < lowCalorieThreshold(sex);
       const renderPlanEditor = (s, onboarding) => {
         const targets = App.calcAutoTargets(s);
         const hasGoal = Object.prototype.hasOwnProperty.call(App.CALORIE_GOALS, s.calorieGoal);
+        const lowTarget = hasGoal && isLowCalorieTarget(targets.calories, s.sex);
+        const riskAccepted = lowTarget && s.lowCalorieRiskAccepted === true &&
+          Number(s.lowCalorieRiskAcceptedCalories) === targets.calories &&
+          s.lowCalorieRiskAcceptedSex === s.sex;
         const activityOptions = Object.entries(App.ACTIVITY_LEVELS).map(([id, activity]) =>
           `<option value="${id}" ${s.activityLevel === id ? 'selected' : ''}>${App.esc(activity.label)} · ${activity.multiplier}</option>`
         ).join('');
@@ -17,8 +23,10 @@ export default function registerSettings(App) {
                 <button type="button" data-calorie-goal="${id}" aria-pressed="${s.calorieGoal === id}" class="plan-goal-card text-left rounded-xl border ${s.calorieGoal === id ? 'border-brand bg-brand/5 ring-1 ring-brand/30' : 'border-line bg-card'} p-3 transition">
                   <span class="flex items-start justify-between gap-2"><span class="text-xs font-semibold text-ink">${App.esc(goal.label)}</span><span class="text-[10px] text-muted">${goal.rateKgPerWeek} kg/week</span></span>
                   <span class="block mt-2"><strong data-goal-calories="${id}" class="font-mono text-lg text-ink">—</strong><span class="text-[10px] text-muted"> kcal/day</span></span>
-                  <span data-goal-percent="${id}" class="inline-block mt-1 rounded-md bg-subtle px-2 py-0.5 text-[10px] font-semibold text-muted">—</span>
-                  <span data-goal-caution="${id}" class="hidden mt-2 rounded-lg border border-amberc/30 bg-amberc/10 px-2 py-1.5 text-[10px] leading-relaxed text-amberc">Below general minimum guideline (1,500 kcal M / 1,200 kcal F) — consult a doctor before following.</span>
+                  <span class="flex flex-wrap items-center gap-1.5 mt-1">
+                    <span data-goal-percent="${id}" class="inline-flex items-center rounded-md bg-subtle px-2 py-0.5 text-[10px] font-semibold text-muted">—</span>
+                    <span data-goal-caution="${id}" class="hidden inline-flex items-center whitespace-nowrap rounded-md border border-amberc/30 bg-amberc/10 px-2 py-0.5 text-[10px] font-semibold text-amberc">⚠ Low kcal</span>
+                  </span>
                 </button>
               `).join('')}
             </div>
@@ -49,6 +57,16 @@ export default function registerSettings(App) {
               ${renderGoalGroup('MAINTENANCE', 'Maintain')}
               ${renderGoalGroup('CUT', 'Weight loss')}
               ${renderGoalGroup('BULK', 'Weight gain')}
+              <div id="cfg-low-calorie-warning" role="alert" class="${lowTarget ? '' : 'hidden'} rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200 space-y-2.5">
+                <div class="flex items-start gap-2.5">
+                  <span class="shrink-0 text-sm leading-5" aria-hidden="true">⚠</span>
+                  <p><strong class="font-bold">Warning Note</strong> <span id="cfg-low-calorie-warning-message">Your selected target (${targets.calories} kcal/day) is below the general minimum daily guideline (1,500 kcal for men / 1,200 kcal for women). Please consult a doctor or healthcare professional before following an extreme calorie deficit.</span></p>
+                </div>
+                <label class="flex items-center gap-2.5 cursor-pointer select-none font-semibold pt-2.5 border-t border-amber-500/20">
+                  <input id="cfg-low-calorie-risk-accepted" type="checkbox" class="w-4 h-4 rounded accent-amber-600 cursor-pointer shrink-0" ${riskAccepted ? 'checked' : ''} />
+                  <span>I understand and accept the risks</span>
+                </label>
+              </div>
               <div class="space-y-2">
                 <div><h3 class="font-display font-bold text-sm text-ink">Macro split</h3><p class="text-[10px] text-muted">Grams are calculated from the active daily calories.</p></div>
                 <div class="flex flex-wrap gap-2">
@@ -69,7 +87,7 @@ export default function registerSettings(App) {
                 <div><div class="text-[10px] text-brand font-semibold">FAT TARGET</div><div id="cfg-prev-fat" class="text-lg font-bold text-ink mt-0.5">${hasGoal ? targets.fat : '—'}g</div></div>
               </div>
               <p id="cfg-plan-error" class="hidden text-xs text-brand" role="alert"></p>
-              ${onboarding ? `<div class="flex flex-wrap items-center justify-between gap-2"><button type="button" id="btn-plan-back" class="px-4 py-2 rounded-xl bg-subtle border border-line text-xs font-semibold text-ink">← Back to profile</button><button type="button" id="btn-save-plan" class="px-5 py-2.5 rounded-xl bg-brand text-white text-xs font-semibold">Save &amp; Start My Plan</button></div>` : `<div class="flex justify-end"><button type="button" id="btn-save-plan" class="px-5 py-2.5 rounded-xl bg-brand text-white text-xs font-semibold">Save Plan Targets</button></div>`}
+              ${onboarding ? `<div class="flex flex-wrap items-center justify-between gap-2"><button type="button" id="btn-plan-back" class="px-4 py-2 rounded-xl bg-subtle border border-line text-xs font-semibold text-ink">← Back to profile</button><button type="button" id="btn-save-plan" class="px-5 py-2.5 rounded-xl bg-brand text-white text-xs font-semibold">Save &amp; Start My Plan</button></div>` : ''}
             </div>
           </div>`;
       };
@@ -81,6 +99,12 @@ export default function registerSettings(App) {
         let targetWeightManual = Boolean(s.targetWeightManual);
         let dailyCaloriesManual = Boolean(s.dailyCaloriesManual);
         let manualMacros = { ...App.DEFAULT_SETTINGS.manualMacros, ...(s.manualMacros || {}) };
+        let lastCalorieTarget = App.calcAutoTargets(s).calories;
+        let lastRiskSex = s.sex;
+        let riskAcknowledged = isLowCalorieTarget(lastCalorieTarget, s.sex) &&
+          s.lowCalorieRiskAccepted === true &&
+          Number(s.lowCalorieRiskAcceptedCalories) === lastCalorieTarget &&
+          s.lowCalorieRiskAcceptedSex === s.sex;
 
         const getProfile = () => ({
           ...s,
@@ -98,7 +122,6 @@ export default function registerSettings(App) {
         const updateGoalCards = (profile) => {
           const maintenance = App.estimateMaintenanceCalories(profile);
           document.getElementById('cfg-maintenance-inline').textContent = maintenance === null ? 'Complete profile to estimate' : `${format(maintenance)} kcal/day`;
-          const minimum = profile.sex === 'male' ? 1500 : profile.sex === 'female' ? 1200 : Infinity;
           Object.entries(App.CALORIE_GOALS).forEach(([id, goal]) => {
             const calorieValue = maintenance === null ? null : Math.max(1, maintenance + goal.adjustment);
             const caloriesEl = document.querySelector(`[data-goal-calories="${id}"]`);
@@ -107,7 +130,7 @@ export default function registerSettings(App) {
             const card = document.querySelector(`[data-calorie-goal="${id}"]`);
             caloriesEl.textContent = calorieValue === null ? '—' : format(calorieValue);
             percentEl.textContent = calorieValue === null || !maintenance ? 'Enter profile first' : `${Math.round((calorieValue / maintenance) * 100)}% of maintenance`;
-            cautionEl.classList.toggle('hidden', calorieValue === null || calorieValue >= minimum);
+            cautionEl.classList.toggle('hidden', calorieValue === null || !isLowCalorieTarget(calorieValue, profile.sex));
             card.setAttribute('aria-pressed', String(selectedGoal === id));
             card.classList.toggle('border-brand', selectedGoal === id);
             card.classList.toggle('bg-brand/5', selectedGoal === id);
@@ -122,6 +145,22 @@ export default function registerSettings(App) {
           const synced = selectedGoal === 'maintain';
           targetInput.disabled = synced || !selectedGoal;
           document.getElementById('cfg-target-sync').classList.toggle('hidden', !synced);
+        };
+        const updateRiskWarning = (profile, calories, resetAcknowledgement = false) => {
+          const warning = document.getElementById('cfg-low-calorie-warning');
+          const message = document.getElementById('cfg-low-calorie-warning-message');
+          const checkbox = document.getElementById('cfg-low-calorie-risk-accepted');
+          const isLow = Boolean(selectedGoal) && isLowCalorieTarget(calories, profile.sex);
+          if (!isLow || resetAcknowledgement) riskAcknowledged = false;
+          warning.classList.toggle('hidden', !isLow);
+          message.textContent = `Your selected target (${format(calories)} kcal/day) is below the general minimum daily guideline (1,500 kcal for men / 1,200 kcal for women). Please consult a doctor or healthcare professional before following an extreme calorie deficit.`;
+          checkbox.checked = isLow && riskAcknowledged;
+          [document.getElementById('btn-save-plan'), document.getElementById('btn-save-cfg')].filter(Boolean).forEach((button) => {
+            const disabled = isLow && !checkbox.checked;
+            button.disabled = disabled;
+            button.classList.toggle('opacity-50', disabled);
+            button.classList.toggle('cursor-not-allowed', disabled);
+          });
         };
         const refresh = (source = 'initial') => {
           const profile = getProfile();
@@ -173,6 +212,10 @@ export default function registerSettings(App) {
           document.getElementById('cfg-calc-message').textContent = selectedGoal
             ? 'Mifflin–St Jeor estimate; exact goal adjustment shown above. Targets are estimates, not medical advice. You can edit calories and macros.'
             : 'Select a calorie goal to calculate its exact daily target and macro split.';
+          const targetChanged = preview.calories !== lastCalorieTarget || profile.sex !== lastRiskSex;
+          updateRiskWarning(profile, preview.calories, targetChanged);
+          lastCalorieTarget = preview.calories;
+          lastRiskSex = profile.sex;
         };
         const showError = (message) => {
           const error = document.getElementById('cfg-plan-error');
@@ -196,7 +239,7 @@ export default function registerSettings(App) {
             return false;
           }
           showError('');
-          if (onboarding) {
+          if (onboarding && !document.getElementById('plan-profile-step').classList.contains('hidden')) {
             document.getElementById('plan-profile-step').classList.add('hidden');
             document.getElementById('plan-target-step').classList.remove('hidden');
             document.getElementById('plan-step-one-indicator').className = 'rounded-full bg-mint/10 px-2.5 py-1 text-mint font-semibold';
@@ -215,6 +258,16 @@ export default function registerSettings(App) {
             carbs: Number(document.getElementById('cfg-carbs').value),
             fat: Number(document.getElementById('cfg-fat').value),
           };
+          const activeTargets = App.calcAutoTargets({
+            ...profile, calorieGoal: selectedGoal, macroPreset, targetWeight,
+            targetWeightManual, dailyCalories, dailyCaloriesManual, manualMacros,
+          });
+          const lowTarget = isLowCalorieTarget(activeTargets.calories, profile.sex);
+          const riskCheckbox = document.getElementById('cfg-low-calorie-risk-accepted');
+          if (lowTarget && !riskCheckbox.checked) {
+            App.showToast('Please check "I understand and accept the risks" to save a low-calorie plan', 'err');
+            return;
+          }
           if (!selectedGoal || !Number.isFinite(targetWeight) || targetWeight <= 0 ||
               !Number.isFinite(dailyCalories) || dailyCalories <= 0 ||
               Object.values(macros).some((value) => !Number.isFinite(value) || value < 0)) {
@@ -236,9 +289,19 @@ export default function registerSettings(App) {
             dailyCalories,
             targetWeightManual: selectedGoal !== 'maintain' && targetWeightManual,
             dailyCaloriesManual,
+            lowCalorieRiskAccepted: lowTarget && riskCheckbox.checked,
+            lowCalorieRiskAcceptedCalories: lowTarget ? activeTargets.calories : null,
+            lowCalorieRiskAcceptedSex: lowTarget ? profile.sex : null,
             manualMacros: Object.fromEntries(Object.entries(manualMacros).map(([key, value]) => [
               key, value === null || value === undefined ? null : Math.round(macros[key]),
             ])),
+            ...(!onboarding ? {
+              waterBottleMl: Math.max(100, Number(document.getElementById('cfg-bml').value) || 750),
+              waterGoalBottles: Math.max(1, Number(document.getElementById('cfg-bgoal').value) || 4),
+              stepsGoal: Math.max(500, Number(document.getElementById('cfg-steps').value) || 9000),
+              sleepGoal: Math.max(4, Number(document.getElementById('cfg-sleep').value) || 7.5),
+              modules: { water: document.getElementById('cfg-mod-water').checked, steps: document.getElementById('cfg-mod-steps').checked, sleep: document.getElementById('cfg-mod-sleep').checked },
+            } : {}),
           });
           const saved = await App.persistDoc('settings', 'main', state.settings);
           App.showToast(saved ? 'Calorie and macro plan saved' : 'Plan saved locally; cloud sync will retry', saved ? 'ok' : 'info');
@@ -248,11 +311,13 @@ export default function registerSettings(App) {
 
         document.querySelectorAll('.plan-goal-card').forEach((card) => card.addEventListener('click', () => {
           const nextGoal = card.dataset.calorieGoal;
+          const goalChanged = nextGoal !== selectedGoal;
           const profile = getProfile();
           const currentWeight = Number(profile.startWeight);
           const previousDirection = direction(selectedGoal);
           const nextDirection = direction(nextGoal);
-          let targetWeight = Number(document.getElementById('cfg-target').value);
+          const targetInputValue = document.getElementById('cfg-target').value.trim();
+          let targetWeight = targetInputValue === '' ? NaN : Number(targetInputValue);
           if (nextGoal === 'maintain') {
             targetWeight = currentWeight;
             targetWeightManual = false;
@@ -266,6 +331,7 @@ export default function registerSettings(App) {
             }
           }
           selectedGoal = nextGoal;
+          if (goalChanged) riskAcknowledged = false;
           dailyCaloriesManual = false;
           manualMacros = { protein: null, carbs: null, fat: null };
           if (Number.isFinite(targetWeight) && targetWeight > 0) document.getElementById('cfg-target').value = targetWeight.toFixed(1);
@@ -307,7 +373,11 @@ export default function registerSettings(App) {
             refresh('macro');
           });
         });
-        document.getElementById('btn-save-plan').addEventListener('click', savePlan);
+        document.getElementById('cfg-low-calorie-risk-accepted').addEventListener('change', (event) => {
+          riskAcknowledged = event.currentTarget.checked;
+          updateRiskWarning(getProfile(), lastCalorieTarget);
+        });
+        document.getElementById('btn-save-plan')?.addEventListener('click', savePlan);
         document.getElementById('btn-plan-continue')?.addEventListener('click', goToPlan);
         document.getElementById('btn-plan-back')?.addEventListener('click', () => {
           document.getElementById('plan-profile-step').classList.remove('hidden');
@@ -321,6 +391,7 @@ export default function registerSettings(App) {
           document.getElementById('plan-target-step').classList.remove('hidden');
         }
         refresh('initial');
+        return savePlan;
       };
 
       App.renderPlanOnboarding = (main) => {
@@ -351,7 +422,7 @@ export default function registerSettings(App) {
                 <label class="inline-flex items-center gap-1.5"><input id="cfg-mod-steps" type="checkbox" class="accent-brand" ${s.modules.steps ? 'checked' : ''}/> Steps</label>
                 <label class="inline-flex items-center gap-1.5"><input id="cfg-mod-sleep" type="checkbox" class="accent-brand" ${s.modules.sleep ? 'checked' : ''}/> Sleep</label>
               </div>
-              <button id="btn-save-cfg" class="px-5 py-2.5 rounded-xl bg-brand text-white text-xs font-semibold hover:opacity-90 transition">Save Vitals Configuration</button>
+              <button id="btn-save-cfg" class="px-5 py-2.5 rounded-xl bg-brand text-white text-xs font-semibold hover:opacity-90 transition">Save Configuration</button>
             </div>
           </div>
 
@@ -383,20 +454,8 @@ export default function registerSettings(App) {
           </div>
         `;
 
-        bindPlanEditor(s, false);
-        document.getElementById('btn-save-cfg')?.addEventListener('click', async () => {
-          state.settings = App.normalizeSettings({
-            ...state.settings,
-            waterBottleMl: Math.max(100, Number(document.getElementById('cfg-bml').value) || 750),
-            waterGoalBottles: Math.max(1, Number(document.getElementById('cfg-bgoal').value) || 4),
-            stepsGoal: Math.max(500, Number(document.getElementById('cfg-steps').value) || 9000),
-            sleepGoal: Math.max(4, Number(document.getElementById('cfg-sleep').value) || 7.5),
-            modules: { water: document.getElementById('cfg-mod-water').checked, steps: document.getElementById('cfg-mod-steps').checked, sleep: document.getElementById('cfg-mod-sleep').checked },
-          });
-          const saved = await persistDoc('settings', 'main', state.settings);
-          showToast(saved ? 'Daily Vitals configuration saved' : 'Vitals saved locally; cloud sync will retry', saved ? 'ok' : 'info');
-          renderView();
-        });
+        const savePlan = bindPlanEditor(s, false);
+        document.getElementById('btn-save-cfg')?.addEventListener('click', savePlan);
 
         document.getElementById('btn-cfg-signin')?.addEventListener('click', App.openAuthModal);
         document.getElementById('btn-cfg-signout')?.addEventListener('click', App.signOutUser);

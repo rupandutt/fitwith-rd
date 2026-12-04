@@ -39,6 +39,7 @@ export default function registerConstants(App) {
         startWeight: 82.0, targetWeight: 74.0, dailyCalories: 2100,
         heightCm: null, age: null, sex: null, activityLevel: 'moderate',
         calorieGoal: null, macroPreset: 'balanced', targetWeightManual: false, dailyCaloriesManual: false,
+        lowCalorieRiskAccepted: false, lowCalorieRiskAcceptedCalories: null, lowCalorieRiskAcceptedSex: null,
         manualMacros: { protein: null, carbs: null, fat: null },
         weighInDay: 0, waterBottleMl: 750, waterGoalBottles: 4, stepsGoal: 9000, sleepGoal: 7.5,
         modules: { water: true, steps: true, sleep: true }, theme: 'light',

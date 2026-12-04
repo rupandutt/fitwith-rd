@@ -100,6 +100,16 @@ export default function registerState(App) {
           macroPreset: validMacroPreset,
           targetWeightManual: typeof saved.targetWeightManual === 'boolean' ? saved.targetWeightManual : hasSavedTarget,
           dailyCaloriesManual: typeof saved.dailyCaloriesManual === 'boolean' ? saved.dailyCaloriesManual : hasSavedCalories,
+          lowCalorieRiskAccepted: saved.lowCalorieRiskAccepted === true,
+          lowCalorieRiskAcceptedCalories: saved.lowCalorieRiskAccepted === true &&
+            saved.lowCalorieRiskAcceptedCalories !== null && saved.lowCalorieRiskAcceptedCalories !== undefined &&
+            Number.isFinite(Number(saved.lowCalorieRiskAcceptedCalories))
+            ? Number(saved.lowCalorieRiskAcceptedCalories)
+            : null,
+          lowCalorieRiskAcceptedSex: saved.lowCalorieRiskAccepted === true &&
+            ['male', 'female'].includes(saved.lowCalorieRiskAcceptedSex)
+            ? saved.lowCalorieRiskAcceptedSex
+            : null,
           modules: { ...App.DEFAULT_SETTINGS.modules, ...(saved.modules || {}) },
           manualMacros: { ...App.DEFAULT_SETTINGS.manualMacros, ...(saved.manualMacros || {}) },
         };
