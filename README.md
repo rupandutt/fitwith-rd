@@ -20,7 +20,7 @@ A minimalist, offline-ready **Progressive Web App (PWA)** for tracking nutrition
 
 ### Analytics, Vitals & Weekly Debrief
 - **Daily Requirements Fulfillment:** Color-coded **Red / Orange / Green** compliance chart tracking calories, protein, workouts, hydration, steps, and sleep.
-- **Weekly Weigh-In Schedule:** Configurable weekly weigh-in day (defaults to Sunday) with trend charts and long-term stacked volume by muscle group.
+- **Weekly Weigh-In Schedule:** Configurable weekly weigh-in day (defaults to Sunday), with the weight trend chart shown on Overview and weigh-in history, long-term stacked volume by muscle group, and 14-day calorie adherence on Weight.
 - **7-Day Progress Assessment:** Summarizes weekly adherence, muscle balance, and provides adaptive calorie suggestions.
 
 ### Multi-User PWA & Offline Resilience
@@ -68,7 +68,7 @@ fitwith-rd/
         ├── overview.js     # KPIs, vitals, charts & Weekly Debrief
         ├── nutrition.js    # Meal logger, favorites & photo-based AI macro estimates
         ├── gym.js          # Exercise cards, PRs, burn & 7-day log
-        ├── biometrics.js   # Weekly weigh-ins & long-term muscle volume
+        ├── biometrics.js   # Weekly weigh-ins, long-term muscle volume & calorie adherence
         └── settings.js     # Macro config, Account Sync & data controls
 ```
 

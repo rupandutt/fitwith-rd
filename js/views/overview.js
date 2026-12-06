@@ -18,16 +18,17 @@ export default function registerOverview(App) {
 
         main.innerHTML = `
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="soft-card p-5 lg:col-span-5 flex flex-col justify-between gap-4">
+            <div class="soft-card overview-hero p-5 lg:col-span-5 flex flex-col justify-between gap-4">
               <div class="flex items-start justify-between gap-2">
                 <div>
+                  <div class="overview-eyebrow">Your progress · ${esc(dk)}</div>
                   <div class="text-xs font-semibold text-muted uppercase tracking-wider">Target Weight</div>
                   <div class="flex items-baseline gap-2 mt-1">
                     <span class="font-display font-extrabold text-3xl text-ink font-mono">${curW.toFixed(1)}</span>
                     <span class="text-xs text-muted">kg → <strong class="text-ink">${t.targetWeight} kg</strong></span>
                   </div>
                 </div>
-                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-brand/10 text-brand">${t.phase}</span>
+                <span class="overview-phase px-2.5 py-1 rounded-full text-[11px] font-semibold bg-brand/10 text-brand">${t.phase}</span>
               </div>
               <div>
                 <div class="flex justify-between text-xs text-muted mb-1.5"><span>Start ${s.startWeight} kg</span><span class="font-mono font-semibold text-ink">${remW} kg to go (${wPct}%)</span></div>
@@ -39,7 +40,7 @@ export default function registerOverview(App) {
               </div>
             </div>
 
-            <div class="soft-card p-5 lg:col-span-7 space-y-4">
+            <div class="soft-card overview-nutrition p-5 lg:col-span-7 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div class="text-xs font-semibold text-muted uppercase tracking-wider">Daily Nutrition & Auto-Macros</div>
