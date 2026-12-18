@@ -72,26 +72,6 @@ fitwith-rd/
         └── settings.js     # Macro config, Account Sync & data controls
 ```
 
-## Quick Deployment ($0/Month)
-
-1. **Configure Firebase (Spark Free Plan):**
-   - Enable **Google** and **Email/Password** in **Authentication → Sign-in method**.
-   - Create a **Firestore Database** in production mode and publish `firestore.rules`.
-   - Paste your web app's `firebaseConfig` values into `js/config.js`.
-
-2. **Deploy on Vercel (Free Hobby Plan):**
-   - Import this repository on [vercel.com](https://vercel.com) (Framework Preset: `Other`, no build command).
-   - Add the following **Environment Variables** in Vercel Project Settings:
-
-| Variable | Required | Description |
-| :--- | :--- | :--- |
-| `GEMINI_API_KEY` | Yes | Free API key from [Google AI Studio](https://aistudio.google.com) |
-| `FIREBASE_WEB_API_KEY` | Yes | Your Firebase `apiKey` (used by `/api/ai.js` to verify user auth tokens) |
-| `GEMINI_MODEL` | No | Optional override (defaults to `gemini-3-flash-preview`) |
-
-3. **Authorize Your Live Domain:**
-   - Add your deployed domain (e.g., `fitwith-rd.vercel.app`) under **Firebase Console → Authentication → Settings → Authorized domains**.
-
 ## Install on Mobile (PWA)
 
 - **iPhone (Safari):** Open the live URL → tap **Share** → **Add to Home Screen**.
