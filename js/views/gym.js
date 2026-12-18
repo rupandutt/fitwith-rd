@@ -1,5 +1,15 @@
 // FitWith_RD — Gym Logger (Latest Exercise on Top, Templates Append to Bottom, Live Accurate Burn)
 export function registerGym(App) {
+  const formatTimer = (seconds) => {
+    const safeSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+    const hours = Math.floor(safeSeconds / 3600);
+    const minutes = Math.floor((safeSeconds % 3600) / 60);
+    const remainder = safeSeconds % 60;
+    return hours
+      ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+      : `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+  };
+
   const persistDay = (dk, day) => {
     App.saveLocal();
     if (typeof App.persistDoc === 'function') App.persistDoc('dailyLogs', dk, day);
@@ -284,6 +294,8 @@ export function registerGym(App) {
                 : maxW > hist.bestWeight && hist.bestWeight > 0;
             const previousSet = hist.lastSession?.sets?.[0];
             const previousMode = hist.lastSession ? App.getExerciseLoadMode(hist.lastSession) : 'external';
+            const timerSeconds = App.getExerciseTimerSeconds(ex);
+            const timerRunning = Number.isFinite(Number(ex.timerStartedAt)) && Number(ex.timerStartedAt) > 0;
             const lastHint = previousSet
               ? `Last (${hist.lastSession.date.slice(5)}): ${hist.lastSession.sets.length}×${previousMode === 'timed-hold' ? (previousSet.holdSeconds ? `${previousSet.holdSeconds}s hold` : 'hold time not entered') : previousMode === 'bodyweight' ? `${previousSet.reps} reps · BW` : previousMode === 'assisted' ? `${previousSet.reps} reps · ${previousSet.weight}kg assist` : `${previousSet.reps} reps @ ${previousSet.weight}kg`}`
               : '';
@@ -312,6 +324,19 @@ export function registerGym(App) {
                     <button type="button" data-ai-ex-burn="${esc(ex.id)}" class="px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500 hover:text-white text-[11px] font-semibold transition">Calc [AI]</button>
                     <button type="button" data-del-ex="${esc(ex.id)}" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-500 hover:bg-rose-500/10">×</button>
                     <span class="text-xs text-muted font-bold px-1">${expanded ? '▲' : '▼'}</span>
+                  </div>
+                </div>
+
+                <div class="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-subtle px-3 py-2.5">
+                  <div>
+                    <div class="text-[10px] font-semibold uppercase tracking-wide text-muted">Exercise Timer</div>
+                    <div class="mt-0.5 font-mono text-lg font-bold text-ink" data-exercise-timer-display="${esc(ex.id)}">${formatTimer(timerSeconds)}</div>
+                    <p class="text-[10px] text-muted">Elapsed time is separate from session duration and burn estimates.</p>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" data-timer-toggle="${esc(ex.id)}" class="min-w-24 rounded-lg bg-skyc px-3 py-2 text-xs font-bold text-white">${timerRunning ? 'Pause' : timerSeconds ? 'Resume' : ex.timerComplete ? 'Start again' : 'Start timer'}</button>
+                    <button type="button" data-timer-finish="${esc(ex.id)}" ${timerSeconds > 0 && !ex.timerComplete ? '' : 'disabled'} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink disabled:opacity-40">Finish</button>
+                    <button type="button" data-timer-reset="${esc(ex.id)}" ${timerSeconds > 0 || ex.timerComplete ? '' : 'disabled'} class="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-muted disabled:opacity-40">Reset</button>
                   </div>
                 </div>
 
@@ -503,6 +528,59 @@ export function registerGym(App) {
         day.gym.status = btn.dataset.gymStatus;
         persistDay(dk, day);
         App.renderView();
+      });
+    });
+
+    main.querySelectorAll('[data-timer-toggle]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const exercise = day.gym.exercises.find((item) => item.id === button.dataset.timerToggle);
+        if (!exercise) return showToast('Exercise no longer exists. Refresh and try again.', 'err');
+        button.disabled = true;
+        try {
+          if (Number.isFinite(Number(exercise.timerStartedAt)) && Number(exercise.timerStartedAt) > 0) {
+            await App.pauseExerciseTimer(dk, exercise.id);
+          } else {
+            await App.startExerciseTimer(dk, exercise.id);
+          }
+          App.renderView();
+          App.updateWorkoutTimerDock?.();
+        } catch (error) {
+          showToast(error?.message || 'Could not update the exercise timer. Your workout data is unchanged.', 'err');
+          button.disabled = false;
+        }
+      });
+    });
+
+    main.querySelectorAll('[data-timer-finish]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const exercise = day.gym.exercises.find((item) => item.id === button.dataset.timerFinish);
+        if (!exercise) return showToast('Exercise no longer exists. Refresh the workout and try again.', 'err');
+        button.disabled = true;
+        try {
+          await App.pauseExerciseTimer(dk, exercise.id, true);
+          App.renderView();
+          App.updateWorkoutTimerDock?.();
+          showToast(`Finished ${exercise.name} timer`, 'ok');
+        } catch (error) {
+          showToast(error?.message || 'Could not finish the timer. Please try again.', 'err');
+          button.disabled = false;
+        }
+      });
+    });
+
+    main.querySelectorAll('[data-timer-reset]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const exercise = day.gym.exercises.find((item) => item.id === button.dataset.timerReset);
+        if (!exercise) return showToast('Exercise no longer exists. Refresh the workout and try again.', 'err');
+        button.disabled = true;
+        try {
+          await App.resetExerciseTimer(dk, exercise.id);
+          App.renderView();
+          App.updateWorkoutTimerDock?.();
+        } catch (error) {
+          showToast(error?.message || 'Could not reset the timer. Please try again.', 'err');
+          button.disabled = false;
+        }
       });
     });
 

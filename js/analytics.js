@@ -44,7 +44,8 @@ export default function registerAnalytics(App) {
         const macros = log.meals.reduce((a, m) => ({
           calories: a.calories + (Number(m.calories) || 0), protein: a.protein + (Number(m.protein) || 0),
           carbs: a.carbs + (Number(m.carbs) || 0), fat: a.fat + (Number(m.fat) || 0),
-        }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
+          fiber: a.fiber + (Number(m.fiber) || 0),
+        }), { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 });
         let sets = 0, volume = 0, burn = 0, exDur = 0;
         log.gym.exercises.forEach((ex) => {
           App.ensureExerciseDefaults(ex);
@@ -59,7 +60,7 @@ export default function registerAnalytics(App) {
       };
 
       const getDailyCompliance = (dateKey) => {
-        const s = App.state.settings, t = App.calcAutoTargets(), d = getDaySummary(dateKey);
+        const s = App.state.settings, t = App.calcAutoTargets(s, dateKey), d = getDaySummary(dateKey);
         const checks = [];
         const calDiff = Math.abs(d.macros.calories - t.calories) / Math.max(1, t.calories);
         checks.push({ label: 'Calories', ok: d.macros.calories > 0 && calDiff <= 0.12, val: `${d.macros.calories}/${t.calories}` });
@@ -123,8 +124,172 @@ export default function registerAnalytics(App) {
         };
       };
 
+        const getWeightTrendSeries = () => {
+          const entries = Object.keys(App.state.weights).sort().flatMap((dateKey) => {
+            const weight = Number(App.state.weights[dateKey]?.weight);
+            return Number.isFinite(weight) && weight > 0 ? [{ dateKey, weight }] : [];
+          });
+          let trend = null;
+          return entries.map((entry) => {
+            trend = trend === null ? entry.weight : (0.25 * entry.weight) + (0.75 * trend);
+            return { ...entry, trend: Number(trend.toFixed(2)) };
+          });
+        };
+
+        const getTrendRate = (days = 28, endDateKey = App.state.selectedDate) => {
+          const startDateKey = App.shiftDateKey(endDateKey, -(days - 1));
+          const points = getWeightTrendSeries().filter((point) => point.dateKey >= startDateKey && point.dateKey <= endDateKey);
+          if (points.length < 2) return null;
+          const xValues = points.map((point) => (App.parseDateKey(point.dateKey) - App.parseDateKey(points[0].dateKey)) / 86400000);
+          const spanDays = xValues[xValues.length - 1];
+          if (spanDays < 7) return null;
+          const meanX = xValues.reduce((sum, value) => sum + value, 0) / xValues.length;
+          const meanY = points.reduce((sum, point) => sum + point.trend, 0) / points.length;
+          const denominator = xValues.reduce((sum, value) => sum + ((value - meanX) ** 2), 0);
+          if (denominator === 0) return null;
+          const slopePerDay = xValues.reduce((sum, value, index) => sum + ((value - meanX) * (points[index].trend - meanY)), 0) / denominator;
+          return { slopePerDay, weeklyChange: slopePerDay * 7, points, spanDays };
+        };
+
+        const getProjectedGoalDate = (endDateKey = App.state.selectedDate) => {
+          const targets = App.calcAutoTargets(App.state.settings, endDateKey);
+          const rate = getTrendRate(28, endDateKey);
+          const latest = getWeightTrendSeries().filter((point) => point.dateKey <= endDateKey).slice(-1)[0];
+          if (!rate || !latest || Math.abs(rate.slopePerDay) < 0.005) return null;
+          const difference = targets.targetWeight - latest.trend;
+          if (difference === 0 || Math.sign(difference) !== Math.sign(rate.slopePerDay)) return null;
+          const days = Math.ceil(Math.abs(difference / rate.slopePerDay));
+          if (!Number.isFinite(days) || days < 1 || days > 3650) return null;
+          return { dateKey: App.shiftDateKey(endDateKey, days), days, weeklyChange: rate.weeklyChange };
+        };
+
+        const calculateAdaptiveTDEE = (endDateKey = App.state.selectedDate) => {
+          const startDateKey = App.shiftDateKey(endDateKey, -27);
+          const intakeDays = Object.entries(App.state.dailyLogs).flatMap(([dateKey, log]) => {
+            if (dateKey < startDateKey || dateKey > endDateKey) return [];
+            const calories = (log.meals || []).reduce((sum, meal) => sum + Math.max(0, Number(meal.calories) || 0), 0);
+            return calories > 0 ? [{ dateKey, calories }] : [];
+          }).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+          const trend = getTrendRate(28, endDateKey);
+          const daysSpan = intakeDays.length > 1
+            ? (App.parseDateKey(intakeDays[intakeDays.length - 1].dateKey) - App.parseDateKey(intakeDays[0].dateKey)) / 86400000
+            : 0;
+          const enoughData = intakeDays.length >= 14 && daysSpan >= 13 && trend?.spanDays >= 13;
+          if (enoughData) {
+            const averageIntake = intakeDays.reduce((sum, day) => sum + day.calories, 0) / intakeDays.length;
+            const calories = Math.max(800, Math.min(8000, Math.round(averageIntake - (trend.slopePerDay * 7700))));
+            return { calories, method: 'adaptive', averageIntake: Math.round(averageIntake), weeklyWeightChange: trend.weeklyChange, dataDays: intakeDays.length };
+          }
+          const referenceWeightKey = Object.keys(App.state.weights).filter((key) => key <= endDateKey).sort().slice(-1)[0];
+          const referenceWeight = referenceWeightKey
+            ? Number(App.state.weights[referenceWeightKey]?.weight)
+            : Number(App.state.settings.startWeight);
+          const mifflin = App.estimateMaintenanceCalories({
+            ...App.state.settings,
+            startWeight: Number.isFinite(referenceWeight) && referenceWeight > 0 ? referenceWeight : App.state.settings.startWeight,
+          });
+          return {
+            calories: mifflin,
+            method: 'mifflin',
+            averageIntake: intakeDays.length ? Math.round(intakeDays.reduce((sum, day) => sum + day.calories, 0) / intakeDays.length) : null,
+            weeklyWeightChange: trend?.weeklyChange ?? null,
+            dataDays: intakeDays.length,
+          };
+        };
+
+        const getMinimumWeeklyCalorieTarget = (settings) => Math.min(...Array.from({ length: 7 }, (_, index) =>
+          App.calcAutoTargets(settings, App.shiftDateKey('2024-01-07', index)).calories
+        ));
+
+        const getWeeklyCheckinProposal = (endDateKey = App.state.selectedDate) => {
+          const tdee = calculateAdaptiveTDEE(endDateKey);
+          const targets = App.calcAutoTargets(App.state.settings, endDateKey);
+          const trend = getTrendRate(28, endDateKey);
+          if (tdee.method !== 'adaptive' || !trend) {
+            return { deltaKcal: 0, tdee, trend, reason: 'Keep your current target for now. Log at least 14 days of nutrition and regular weigh-ins to unlock a data-based adjustment.' };
+          }
+          const desiredWeeklyChange = App.CALORIE_GOALS[App.state.settings.calorieGoal]?.rateKgPerWeek || 0;
+          const desiredSignedChange = targets.phase === 'CUT' ? -desiredWeeklyChange : targets.phase === 'BULK' ? desiredWeeklyChange : 0;
+          const difference = trend.weeklyChange - desiredSignedChange;
+          let deltaKcal = difference > 0.15 ? -100 : difference < -0.25 ? 100 : 0;
+          const floor = App.state.settings.sex === 'male' ? 1500 : App.state.settings.sex === 'female' ? 1200 : Infinity;
+          const baseCalories = targets.calories - App.getCalorieCycleAdjustment(App.state.settings, endDateKey);
+          const candidateSettings = { ...App.state.settings, dailyCalories: baseCalories + deltaKcal, dailyCaloriesManual: true };
+          if (deltaKcal < 0 && getMinimumWeeklyCalorieTarget(candidateSettings) < floor) deltaKcal = 0;
+          const reason = deltaKcal === 0
+            ? `Your recent trend is close to the ${desiredSignedChange.toFixed(2)} kg/week goal. Keep your current target and continue logging.`
+            : `${deltaKcal > 0 ? 'Increase' : 'Decrease'} by ${Math.abs(deltaKcal)} kcal/day based on your recent ${trend.weeklyChange >= 0 ? '+' : ''}${trend.weeklyChange.toFixed(2)} kg/week trend. This is a small estimate, not medical advice.`;
+          return { deltaKcal, tdee, trend, reason };
+        };
+
+        const applyWeeklyCheckinAdjustment = async (deltaKcal) => {
+          const delta = Number(deltaKcal);
+          if (!Number.isFinite(delta) || ![-100, 0, 100].includes(delta)) throw new Error('This check-in adjustment is not valid.');
+          const settings = App.state.settings;
+          const currentTargets = App.calcAutoTargets(settings, App.state.selectedDate);
+          const baseCalories = currentTargets.calories - App.getCalorieCycleAdjustment(settings, App.state.selectedDate);
+          const nextCalories = Math.max(1, Math.round(baseCalories + delta));
+          const floor = settings.sex === 'male' ? 1500 : settings.sex === 'female' ? 1200 : Infinity;
+          const alreadyAcknowledged = settings.lowCalorieRiskAccepted === true &&
+            settings.lowCalorieRiskAcceptedCalories === nextCalories &&
+            settings.lowCalorieRiskAcceptedSex === settings.sex;
+          if (nextCalories < floor && !alreadyAcknowledged) {
+            throw new Error('This would create a low-calorie plan. Review the safety warning and required acknowledgment in Settings first.');
+          }
+          const nextSettings = { ...settings, dailyCalories: nextCalories, dailyCaloriesManual: true };
+          if (getMinimumWeeklyCalorieTarget(nextSettings) < floor) {
+            throw new Error('This adjustment would make at least one cycled day too low. Keep the current plan or revise cycling in Settings.');
+          }
+          const preset = App.MACRO_PRESETS[settings.macroPreset] || App.MACRO_PRESETS.balanced;
+          settings.dailyCalories = nextCalories;
+          settings.dailyCaloriesManual = true;
+          settings.manualMacros = {
+            protein: Math.round((nextCalories * preset.proteinPct / 100) / 4),
+            carbs: Math.round((nextCalories * preset.carbsPct / 100) / 4),
+            fat: Math.round((nextCalories * preset.fatPct / 100) / 9),
+          };
+          await App.persistDoc('settings', 'main', settings);
+          return nextCalories;
+        };
+
+        const openWeeklyCheckinModal = (endDateKey = App.state.selectedDate) => {
+          const proposal = getWeeklyCheckinProposal(endDateKey);
+          const tdeeText = proposal.tdee?.calories
+            ? `${proposal.tdee.calories.toLocaleString()} kcal/day (${proposal.tdee.method === 'adaptive' ? 'adaptive estimate' : 'Mifflin–St Jeor starting estimate'})`
+            : 'Unavailable until your profile is complete';
+          App.openModal('Weekly Coaching Check-In', `
+            <div class="space-y-4">
+              <div class="rounded-xl border border-line bg-subtle p-4">
+                <div class="text-[11px] font-semibold uppercase tracking-wide text-muted">Estimated expenditure</div>
+                <div class="mt-1 font-mono text-lg font-bold text-ink">${tdeeText}</div>
+                <p class="mt-1 text-xs text-muted">Estimates are for coaching context only. Daily step and workout calories are not added back to your food target.</p>
+              </div>
+              <p class="text-sm leading-relaxed text-ink">${App.esc(proposal.reason)}</p>
+              <div class="flex flex-wrap justify-end gap-2">
+                <button id="checkin-keep" type="button" class="rounded-xl border border-line px-4 py-2 text-xs font-semibold">Keep Current</button>
+                ${proposal.deltaKcal ? `<button id="checkin-accept" type="button" class="rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white">Accept ${proposal.deltaKcal > 0 ? '+' : ''}${proposal.deltaKcal} kcal/day</button>` : ''}
+              </div>
+            </div>
+          `, () => {
+            document.getElementById('checkin-keep')?.addEventListener('click', App.closeModal);
+            document.getElementById('checkin-accept')?.addEventListener('click', async () => {
+              const button = document.getElementById('checkin-accept');
+              button.disabled = true;
+              try {
+                const calories = await applyWeeklyCheckinAdjustment(proposal.deltaKcal);
+                App.closeModal();
+                App.showToast(`Plan updated to ${calories} kcal/day. Macro targets recalculated.`, 'ok');
+                App.renderView();
+              } catch (error) {
+                App.showToast(error?.message || 'Could not apply this adjustment. Your current plan is unchanged.', 'err');
+                button.disabled = false;
+              }
+            });
+          });
+        };
+
       const computeWeeklyDebrief = (endDateKey) => {
-        const targets = App.calcAutoTargets(), s = App.state.settings;
+        const targets = App.calcAutoTargets(App.state.settings, endDateKey), s = App.state.settings;
         const slice = (endK) => {
           let calSum = 0, calDays = 0, proSum = 0, gymDone = 0, gymRest = 0, vol = 0, burn = 0, sleepSum = 0, sleepDays = 0, stepsSum = 0, stepsDays = 0, waterHits = 0, prs = [];
           const weights = [];
@@ -182,5 +347,15 @@ export default function registerAnalytics(App) {
         return { startKey: App.shiftDateKey(endDateKey, -6), endKey: endDateKey, loggedDays: Math.max(cur.calDays, cur.gymDone + cur.gymRest), bullets, adaptive };
       };
 
-      Object.assign(App, { epley1RM, getPriorBests, evalExercisePR, getDaySummary, getDailyCompliance, getGymStreak, getRollingMuscleStats, getWeeklyWeighInStatus, computeWeeklyDebrief });
+      const estimateStepCalories = (steps, weightKg = App.getLatestWeight()) => {
+        const count = Math.max(0, Number(steps) || 0), weight = Math.max(0, Number(weightKg) || 0);
+        return Math.round(count * weight * 0.0005);
+      };
+
+      Object.assign(App, {
+        epley1RM, getPriorBests, evalExercisePR, getDaySummary, getDailyCompliance, getGymStreak,
+        getRollingMuscleStats, getWeeklyWeighInStatus, computeWeeklyDebrief, getWeightTrendSeries,
+        getTrendRate, getProjectedGoalDate, calculateAdaptiveTDEE, getWeeklyCheckinProposal, estimateStepCalories,
+        applyWeeklyCheckinAdjustment, openWeeklyCheckinModal,
+      });
     }

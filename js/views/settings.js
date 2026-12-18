@@ -2,7 +2,7 @@ export default function registerSettings(App) {
       const lowCalorieThreshold = (sex) => sex === 'male' ? 1500 : sex === 'female' ? 1200 : Infinity;
       const isLowCalorieTarget = (calories, sex) => Number.isFinite(Number(calories)) && Number(calories) < lowCalorieThreshold(sex);
       const renderPlanEditor = (s, onboarding) => {
-        const targets = App.calcAutoTargets(s);
+        const targets = App.calcAutoTargets({ ...s, calorieCyclingEnabled: false }, App.state.selectedDate);
         const hasGoal = Object.prototype.hasOwnProperty.call(App.CALORIE_GOALS, s.calorieGoal);
         const lowTarget = hasGoal && isLowCalorieTarget(targets.calories, s.sex);
         const riskAccepted = lowTarget && s.lowCalorieRiskAccepted === true &&
@@ -99,7 +99,7 @@ export default function registerSettings(App) {
         let targetWeightManual = Boolean(s.targetWeightManual);
         let dailyCaloriesManual = Boolean(s.dailyCaloriesManual);
         let manualMacros = { ...App.DEFAULT_SETTINGS.manualMacros, ...(s.manualMacros || {}) };
-        let lastCalorieTarget = App.calcAutoTargets(s).calories;
+        let lastCalorieTarget = App.calcAutoTargets({ ...s, calorieCyclingEnabled: false }, state.selectedDate).calories;
         let lastRiskSex = s.sex;
         let riskAcknowledged = isLowCalorieTarget(lastCalorieTarget, s.sex) &&
           s.lowCalorieRiskAccepted === true &&
@@ -116,6 +116,7 @@ export default function registerSettings(App) {
           weighInDay: Number(document.getElementById('cfg-dow').value),
           calorieGoal: selectedGoal,
           macroPreset,
+          calorieCyclingEnabled: false,
         });
         const format = (value) => Number(value).toLocaleString('en-US');
         const direction = (goalId) => App.CALORIE_GOALS[goalId]?.phase || null;
@@ -268,6 +269,21 @@ export default function registerSettings(App) {
             App.showToast('Please check "I understand and accept the risks" to save a low-calorie plan', 'err');
             return;
           }
+          if (state.settings.calorieCyclingEnabled === true) {
+            const cycleCandidate = {
+              ...profile, calorieGoal: selectedGoal, macroPreset, targetWeight, targetWeightManual,
+              dailyCalories, dailyCaloriesManual, manualMacros,
+              calorieCyclingEnabled: true,
+              calorieCycleHighDays: state.settings.calorieCycleHighDays,
+            };
+            const lowestCycleTarget = Math.min(...Array.from({ length: 7 }, (_, index) =>
+              App.calcAutoTargets(cycleCandidate, App.shiftDateKey('2024-01-07', index)).calories
+            ));
+            if (isLowCalorieTarget(lowestCycleTarget, profile.sex)) {
+              showError('This plan would cycle at least one day below the general minimum. Turn off cycling or raise the weekly-average target first.');
+              return;
+            }
+          }
           if (!selectedGoal || !Number.isFinite(targetWeight) || targetWeight <= 0 ||
               !Number.isFinite(dailyCalories) || dailyCalories <= 0 ||
               Object.values(macros).some((value) => !Number.isFinite(value) || value < 0)) {
@@ -402,8 +418,17 @@ export default function registerSettings(App) {
 
       App.renderSettings = (main) => {
         const { state, esc, persistDoc, showToast, openModal, closeModal, renderView, DAYS_OF_WEEK } = App;
-        const s = state.settings, auto = App.calcAutoTargets(s), u = App.runtime.currentUser;
+        const s = state.settings, u = App.runtime.currentUser;
         const isSignedIn = Boolean(u && !u.isAnonymous);
+        const cycleBase = App.calcAutoTargets({ ...s, calorieCyclingEnabled: false }, state.selectedDate).calories;
+        const highDaysCount = s.calorieCycleHighDays.filter(Boolean).length;
+        const highDayTarget = cycleBase + 150;
+        const lowDayAdjustment = Math.floor((150 * highDaysCount) / Math.max(1, 7 - highDaysCount));
+        const lowDayRemainder = (150 * highDaysCount) % Math.max(1, 7 - highDaysCount);
+        const lowDayTarget = cycleBase - lowDayAdjustment;
+        const lowestLowDayTarget = highDaysCount > 0 && highDaysCount < 7
+          ? lowDayTarget - (lowDayRemainder ? 1 : 0)
+          : lowDayTarget;
 
         main.innerHTML = `
           ${renderPlanEditor(s, false)}
@@ -424,6 +449,26 @@ export default function registerSettings(App) {
               </div>
               <button id="btn-save-cfg" class="px-5 py-2.5 rounded-xl bg-brand text-white text-xs font-semibold hover:opacity-90 transition">Save Configuration</button>
             </div>
+          </div>
+
+          <div class="soft-card p-5 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div><h3 class="font-display font-bold text-sm text-ink">Calorie Cycling</h3><p class="mt-1 text-xs text-muted">Shift calories to selected high days while preserving your weekly average. Changes only daily targets; they do not add exercise calories.</p></div>
+              <label class="inline-flex items-center gap-2 text-xs font-semibold text-ink"><input id="cycle-enabled" type="checkbox" class="accent-brand" ${s.calorieCyclingEnabled ? 'checked' : ''} /> Enable cycling</label>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              ${App.DAYS_OF_WEEK.map((day, index) => `<label class="flex items-center gap-2 rounded-xl border border-line bg-subtle px-3 py-2 text-xs"><input type="checkbox" data-cycle-day="${index}" class="accent-brand" ${s.calorieCycleHighDays[index] ? 'checked' : ''} /><span>${day}</span></label>`).join('')}
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <p id="cycle-summary" class="text-muted">${s.calorieCyclingEnabled && highDaysCount > 0 && highDaysCount < 7 ? `High days: about ${highDayTarget} kcal · Other days: ${lowestLowDayTarget === lowDayTarget ? `${lowDayTarget} kcal` : `${lowestLowDayTarget}–${lowDayTarget} kcal`} · Weekly average: ${cycleBase} kcal/day` : `Your current daily average: ${cycleBase} kcal. Select between 1 and 6 high days to cycle.`}</p>
+              <button id="btn-save-cycle" type="button" class="rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white">Save Cycling</button>
+            </div>
+            <p id="cycle-error" role="alert" class="hidden text-xs text-brand"></p>
+          </div>
+
+          <div class="soft-card p-5 flex flex-wrap items-center justify-between gap-4">
+            <div><h3 class="font-display font-bold text-sm text-ink">Weekly Coaching Check-In</h3><p class="mt-1 text-xs text-muted">Review a small data-based calorie adjustment, or keep your current plan.</p></div>
+            <button id="btn-settings-checkin" type="button" class="rounded-xl bg-skyc px-4 py-2.5 text-xs font-semibold text-white">Preview Weekly Check-In</button>
           </div>
 
           <div class="soft-card p-5 flex flex-wrap items-center justify-between gap-4">
@@ -456,6 +501,33 @@ export default function registerSettings(App) {
 
         const savePlan = bindPlanEditor(s, false);
         document.getElementById('btn-save-cfg')?.addEventListener('click', savePlan);
+        document.getElementById('btn-settings-checkin')?.addEventListener('click', () => App.openWeeklyCheckinModal(state.selectedDate));
+        document.getElementById('btn-save-cycle')?.addEventListener('click', async () => {
+          const error = document.getElementById('cycle-error');
+          const enabled = document.getElementById('cycle-enabled').checked;
+          const highDays = Array.from({ length: 7 }, (_, index) => document.querySelector(`[data-cycle-day="${index}"]`).checked);
+          const selectedDays = highDays.filter(Boolean).length;
+          if (enabled && (selectedDays < 1 || selectedDays > 6)) {
+            error.textContent = 'Choose between 1 and 6 high days to keep a meaningful weekly balance.';
+            error.classList.remove('hidden');
+            return;
+          }
+          if (enabled) {
+            const baseCalories = App.calcAutoTargets({ ...state.settings, calorieCyclingEnabled: false }, state.selectedDate).calories;
+            const lowestCalories = baseCalories - Math.ceil((150 * selectedDays) / (7 - selectedDays));
+            if (isLowCalorieTarget(lowestCalories, state.settings.sex)) {
+              error.textContent = 'This schedule would lower at least one day below the general minimum. Raise your weekly-average target before enabling cycling.';
+              error.classList.remove('hidden');
+              return;
+            }
+          }
+          error.classList.add('hidden');
+          state.settings.calorieCyclingEnabled = enabled;
+          state.settings.calorieCycleHighDays = highDays;
+          const saved = await persistDoc('settings', 'main', state.settings);
+          showToast(saved ? 'Calorie cycling saved; weekly average preserved.' : 'Cycling saved locally; cloud sync will retry.', saved ? 'ok' : 'info');
+          renderView();
+        });
 
         document.getElementById('btn-cfg-signin')?.addEventListener('click', App.openAuthModal);
         document.getElementById('btn-cfg-signout')?.addEventListener('click', App.signOutUser);

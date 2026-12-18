@@ -1,13 +1,39 @@
 export default function registerOverview(App) {
       App.renderOverview = (main) => {
         const { state, charts, esc, shiftDateKey, syncDateInput, renderView, persistDoc, getDayLog, isDark, MUSCLE_COLORS } = App;
-        const dk = state.selectedDate, s = state.settings, t = App.calcAutoTargets(), d = App.getDaySummary(dk);
+        const dk = state.selectedDate, s = state.settings, t = App.calcAutoTargets(s, dk), d = App.getDaySummary(dk);
         const curW = App.getLatestWeight(), totalToGo = Math.abs(s.startWeight - t.targetWeight) || 1;
         const wPct = Math.round((Math.max(0, Math.min(totalToGo, Math.abs(s.startWeight - curW))) / totalToGo) * 100);
         const remW = Math.abs(curW - t.targetWeight).toFixed(1);
         const wiStatus = App.getWeeklyWeighInStatus(), comp = App.getDailyCompliance(dk), streak = App.getGymStreak();
         const { byMuscle, byCat } = App.getRollingMuscleStats(dk, 7);
         const debrief = App.computeWeeklyDebrief(shiftDateKey(dk, state.debriefOffset * 7));
+        const stepCalories = App.estimateStepCalories(d.vitals.steps, curW);
+        const adaptiveTDEE = App.calculateAdaptiveTDEE(dk);
+        const trendRate = App.getTrendRate(28, dk);
+        const projection = App.getProjectedGoalDate(dk);
+        const checkin = App.getWeeklyCheckinProposal(dk);
+        const sevenDayIntakes = Array.from({ length: 7 }, (_, index) => App.getDaySummary(shiftDateKey(dk, -index)).macros.calories).filter((value) => value > 0);
+        const avgIntake = sevenDayIntakes.length ? Math.round(sevenDayIntakes.reduce((sum, value) => sum + value, 0) / sevenDayIntakes.length) : 0;
+        const weightTrend = App.getWeightTrendSeries().filter((point) => point.dateKey <= dk).slice(-12);
+        const sparkline = (values) => {
+          const nums = values.map(Number).filter(Number.isFinite);
+          if (nums.length < 2) return '<svg viewBox="0 0 100 28" class="h-7 w-24" aria-hidden="true"><path d="M2 21H98" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2"/></svg>';
+          const low = Math.min(...nums), high = Math.max(...nums), range = Math.max(1, high - low);
+          const points = nums.map((value, index) => `${(index / (nums.length - 1)) * 96 + 2},${24 - ((value - low) / range) * 20}`).join(' ');
+          return `<svg viewBox="0 0 100 28" class="h-7 w-24" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        };
+        const weeklyRhythm = Array.from({ length: 12 }, (_, index) => {
+          const endKey = shiftDateKey(dk, -(11 - index) * 7);
+          let completed = 0, rest = 0, skipped = 0;
+          for (let offset = 0; offset < 7; offset++) {
+            const status = state.dailyLogs[shiftDateKey(endKey, -offset)]?.gym?.status;
+            if (status === 'completed') completed++;
+            else if (status === 'rest') rest++;
+            else if (status === 'skipped') skipped++;
+          }
+          return { endKey, startKey: shiftDateKey(endKey, -6), completed, rest, skipped };
+        });
 
         const bottlesFilled = Math.floor((d.vitals.waterMl || 0) / s.waterBottleMl);
         const waterGoalMl = s.waterBottleMl * s.waterGoalBottles;
@@ -44,27 +70,56 @@ export default function registerOverview(App) {
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div class="text-xs font-semibold text-muted uppercase tracking-wider">Daily Nutrition & Auto-Macros</div>
-                  <div class="flex items-baseline gap-2 mt-0.5"><span class="font-mono font-bold text-2xl text-ink">${d.macros.calories}</span><span class="text-xs text-muted">/ ${t.calories} kcal</span></div>
+                  <div class="flex items-center justify-between gap-2 mt-0.5">
+                    <div class="flex items-baseline gap-2"><span class="font-mono font-bold text-2xl text-ink">${state.nutritionMode === 'remaining' ? Math.max(0, t.calories - d.macros.calories) : d.macros.calories}</span><span class="text-xs text-muted">${state.nutritionMode === 'remaining' ? 'kcal remaining' : `/ ${t.calories} kcal`}</span></div>
+                    <div class="inline-flex rounded-lg bg-subtle p-1" role="group" aria-label="Nutrition progress mode">
+                      <button id="overview-consumed" type="button" aria-pressed="${state.nutritionMode === 'consumed'}" class="rounded-md px-2 py-1 text-[10px] font-semibold ${state.nutritionMode === 'consumed' ? 'bg-card text-ink' : 'text-muted'}">Consumed</button>
+                      <button id="overview-remaining" type="button" aria-pressed="${state.nutritionMode === 'remaining'}" class="rounded-md px-2 py-1 text-[10px] font-semibold ${state.nutritionMode === 'remaining' ? 'bg-card text-ink' : 'text-muted'}">Remaining</button>
+                    </div>
+                  </div>
                 </div>
                 <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amberc/10 border border-amberc/25 text-xs">
                   <span class="font-semibold text-amberc">Workout Burn: ${d.burn} kcal</span>
                   <span class="text-[10px] text-muted uppercase">Telemetry Only</span>
                 </div>
               </div>
-              <div class="h-2.5 rounded-full bg-subtle overflow-hidden"><div class="h-full rounded-full ${d.macros.calories > t.calories * 1.1 ? 'bg-brand' : 'bg-mint'}" style="width:${Math.min(100, Math.round((d.macros.calories / t.calories) * 100))}%"></div></div>
+              <div class="h-2.5 rounded-full bg-subtle overflow-hidden"><div class="h-full rounded-full ${d.macros.calories > t.calories ? 'bg-amberc' : 'bg-skyc'}" style="width:${Math.min(100, Math.round((d.macros.calories / t.calories) * 100))}%"></div></div>
               <div class="grid grid-cols-3 gap-3">
-                ${[['Protein', d.macros.protein, t.protein, 'bg-skyc', 'text-skyc'], ['Carbs', d.macros.carbs, t.carbs, 'bg-amberc', 'text-amberc'], ['Fats', d.macros.fat, t.fat, 'bg-brand', 'text-brand']].map(([lbl, cur, goal, bar, txt]) => `
+                ${[['Protein', d.macros.protein, t.protein, 'bg-skyc', 'text-skyc'], ['Carbs', d.macros.carbs, t.carbs, 'bg-amberc', 'text-amberc'], ['Fat', d.macros.fat, t.fat, 'bg-violetc', 'text-violetc'], ['Fiber', d.macros.fiber, t.fiber, 'bg-mint', 'text-mint']].map(([lbl, cur, goal, bar, txt]) => `
                   <div class="bg-subtle border border-line rounded-xl p-3">
-                    <div class="flex justify-between text-[11px] font-medium"><span class="${txt}">${lbl}</span><span class="font-mono text-ink">${cur}/${goal}g</span></div>
-                    <div class="h-1.5 rounded-full bg-card mt-2 overflow-hidden"><div class="h-full rounded-full ${bar}" style="width:${Math.min(100, Math.round((cur / Math.max(1, goal)) * 100))}%"></div></div>
+                    <div class="flex justify-between text-[11px] font-medium"><span class="${txt}">${lbl}</span><span class="font-mono text-ink">${state.nutritionMode === 'remaining' ? `${Math.max(0, goal - cur)}g left` : `${cur}/${goal}g`}</span></div>
+                    <div class="h-1.5 rounded-full bg-card mt-2 overflow-hidden"><div class="h-full rounded-full ${bar}" style="width:${Math.min(100, Math.round(((state.nutritionMode === 'remaining' ? Math.max(0, goal - cur) : cur) / Math.max(1, goal)) * 100))}%"></div></div>
                   </div>`).join('')}
               </div>
             </div>
           </div>
 
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3" aria-label="Health insights">
+            <div class="soft-card p-4">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-semibold uppercase tracking-wide text-muted">Dynamic Expenditure</span><span class="text-skyc">${sparkline(sevenDayIntakes)}</span></div>
+              <div class="mt-1 font-mono text-xl font-bold text-ink">${adaptiveTDEE.calories ? `${adaptiveTDEE.calories.toLocaleString()} kcal` : '—'}</div>
+              <p class="text-[10px] text-muted">${adaptiveTDEE.method === 'adaptive' ? `Adaptive estimate · ${adaptiveTDEE.dataDays} logged days` : 'Mifflin–St Jeor baseline · builds with data'}</p>
+            </div>
+            <div class="soft-card p-4">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-semibold uppercase tracking-wide text-muted">Weight Trend</span><span class="text-violetc">${sparkline(weightTrend.map((point) => point.trend))}</span></div>
+              <div class="mt-1 font-mono text-xl font-bold text-ink">${trendRate ? `${trendRate.weeklyChange > 0 ? '+' : ''}${trendRate.weeklyChange.toFixed(2)} kg/wk` : 'Need more weigh-ins'}</div>
+              <p class="text-[10px] text-muted">${projection ? `Goal estimate · ${projection.dateKey}` : 'Projected goal date appears when trend is established'}</p>
+            </div>
+            <div class="soft-card p-4">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-semibold uppercase tracking-wide text-muted">7-Day Avg Intake</span><span class="text-amberc">${sparkline(sevenDayIntakes)}</span></div>
+              <div class="mt-1 font-mono text-xl font-bold text-ink">${avgIntake ? `${avgIntake.toLocaleString()} kcal` : '—'}</div>
+              <p class="text-[10px] text-muted">${sevenDayIntakes.length} logged day${sevenDayIntakes.length === 1 ? '' : 's'} in the last week</p>
+            </div>
+            <button type="button" data-open-weekly-checkin class="soft-card p-4 text-left hover:border-skyc">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-semibold uppercase tracking-wide text-muted">Weekly Check-In</span><span class="text-mint">${sparkline(weightTrend.map((point) => point.trend))}</span></div>
+              <div class="mt-1 font-mono text-xl font-bold text-ink">${checkin.deltaKcal ? `${checkin.deltaKcal > 0 ? '+' : ''}${checkin.deltaKcal} kcal` : 'Review progress'}</div>
+              <p class="text-[10px] text-muted">Open coach check-in · keep current or accept a small adjustment</p>
+            </button>
+          </div>
+
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             ${s.modules.water ? `<div class="soft-card p-4 space-y-3"><div class="flex items-center justify-between"><span class="text-xs font-semibold text-muted uppercase tracking-wider">Hydration</span><span class="font-mono text-xs font-bold text-skyc">${((d.vitals.waterMl || 0) / 1000).toFixed(2)} / ${(waterGoalMl / 1000).toFixed(2)}L</span></div><div class="flex flex-wrap gap-1.5">${Array.from({ length: s.waterGoalBottles }, (_, i) => `<button data-bottle="${i + 1}" class="w-8 h-9 rounded-lg border flex items-center justify-center text-xs font-mono font-bold transition ${i < bottlesFilled ? 'bg-skyc text-white border-skyc' : 'bg-subtle text-muted border-line hover:border-skyc'}">${i + 1}</button>`).join('')}</div><div class="flex gap-2 text-xs"><button id="btn-water-add-b" class="flex-1 py-1.5 rounded-lg bg-skyc/10 text-skyc font-semibold hover:bg-skyc/20 transition">+1 Bottle</button><button id="btn-water-add-s" class="px-2.5 py-1.5 rounded-lg bg-subtle border border-line text-ink hover:border-skyc transition">+250ml</button><button id="btn-water-sub" class="px-2.5 py-1.5 rounded-lg bg-subtle border border-line text-muted hover:text-brand transition">−</button></div><div class="h-1.5 rounded-full bg-subtle overflow-hidden"><div class="h-full bg-skyc rounded-full" style="width:${waterPct}%"></div></div></div>` : ''}
-            ${s.modules.steps ? `<div class="soft-card p-4 space-y-3"><div class="flex items-center justify-between"><span class="text-xs font-semibold text-muted uppercase tracking-wider">Steps Taken</span><span class="font-mono text-xs font-bold text-mint">${(d.vitals.steps || 0).toLocaleString()} / ${s.stepsGoal.toLocaleString()}</span></div><input id="inp-steps" type="number" min="0" step="100" value="${d.vitals.steps || 0}" class="field-input w-full px-3 py-2 font-mono text-sm font-semibold" /><div class="flex gap-1.5 text-xs"><button data-add-steps="500" class="flex-1 py-1.5 rounded-lg bg-subtle border border-line text-ink font-medium hover:border-mint transition">+500</button><button data-add-steps="1000" class="flex-1 py-1.5 rounded-lg bg-mint/10 text-mint font-semibold hover:bg-mint/20 transition">+1,000</button><button data-add-steps="2500" class="flex-1 py-1.5 rounded-lg bg-subtle border border-line text-ink font-medium hover:border-mint transition">+2,500</button></div><div class="h-1.5 rounded-full bg-subtle overflow-hidden"><div class="h-full bg-mint rounded-full" style="width:${stepsPct}%"></div></div></div>` : ''}
+            ${s.modules.steps ? `<div class="soft-card p-4 space-y-3"><div class="flex items-center justify-between"><span class="text-xs font-semibold text-muted uppercase tracking-wider">Steps Taken</span><span class="font-mono text-xs font-bold text-mint">${(d.vitals.steps || 0).toLocaleString()} / ${s.stepsGoal.toLocaleString()}</span></div><input id="inp-steps" type="number" min="0" step="100" value="${d.vitals.steps || 0}" class="field-input w-full px-3 py-2 font-mono text-sm font-semibold" /><div class="flex gap-1.5 text-xs"><button data-add-steps="500" class="flex-1 py-1.5 rounded-lg bg-subtle border border-line text-ink font-medium hover:border-mint transition">+500</button><button data-add-steps="1000" class="flex-1 py-1.5 rounded-lg bg-mint/10 text-mint font-semibold hover:bg-mint/20 transition">+1,000</button><button data-add-steps="2500" class="flex-1 py-1.5 rounded-lg bg-subtle border border-line text-ink font-medium hover:border-mint transition">+2,500</button></div><div class="h-1.5 rounded-full bg-subtle overflow-hidden"><div class="h-full bg-mint rounded-full" style="width:${stepsPct}%"></div></div><p class="text-[10px] text-muted">About ${stepCalories} kcal from walking · estimate only, not added to your food target.</p></div>` : ''}
             ${s.modules.sleep ? `<div class="soft-card p-4 space-y-3"><div class="flex items-center justify-between"><span class="text-xs font-semibold text-muted uppercase tracking-wider">Sleep Tracker</span><span class="font-mono text-xs font-bold text-violetc">${d.vitals.sleepHrs || 0}h / ${s.sleepGoal}h</span></div><div class="flex items-center gap-2"><button id="btn-sleep-dec" class="px-3 py-2 rounded-xl bg-subtle border border-line text-ink font-mono text-xs font-bold">−0.5</button><input id="inp-sleep" type="number" min="0" max="16" step="0.5" value="${d.vitals.sleepHrs || 0}" class="field-input flex-1 px-3 py-2 text-center font-mono text-sm font-semibold" /><button id="btn-sleep-inc" class="px-3 py-2 rounded-xl bg-subtle border border-line text-ink font-mono text-xs font-bold">+0.5</button></div><div class="flex gap-1.5 text-xs">${[6, 7, 7.5, 8].map((h) => `<button data-set-sleep="${h}" class="flex-1 py-1.5 rounded-lg font-mono ${Number(d.vitals.sleepHrs) === h ? 'bg-violetc text-white font-semibold' : 'bg-subtle border border-line text-muted hover:text-ink'}">${h}h</button>`).join('')}</div><div class="h-1.5 rounded-full bg-subtle overflow-hidden"><div class="h-full bg-violetc rounded-full" style="width:${sleepPct}%"></div></div></div>` : ''}
           </div>
 
@@ -82,17 +137,11 @@ export default function registerOverview(App) {
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div class="soft-card p-5 lg:col-span-5 space-y-4">
-              <div class="flex items-center justify-between"><div><h2 class="font-display font-bold text-sm text-ink">12-Week Gym Consistency</h2><p class="text-xs text-muted">Completed & Rest days</p></div><div class="px-3 py-1 rounded-full bg-mint/15 text-mint font-mono text-xs font-bold">${streak}d Streak</div></div>
-              <div id="gym-heatmap" class="grid grid-cols-12 gap-1.5"></div>
-              <div class="flex items-center gap-4 text-[11px] text-muted pt-1">
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-mint"></span>Completed</span>
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-skyc"></span>Rest</span>
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-brand"></span>Skipped</span>
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-subtle border border-line"></span>Unlogged</span>
-              </div>
+              <div class="flex items-center justify-between">              <div class="flex items-center justify-between"><div><h2 class="font-display font-bold text-sm text-ink">12-Week Training Rhythm</h2><p class="text-xs text-muted">A simple weekly summary — select a week to review it</p></div><div class="px-3 py-1 rounded-full bg-mint/15 text-mint font-mono text-xs font-bold">${streak}d streak</div></div>
+              <div class="max-h-80 space-y-2 overflow-y-auto pr-1">${weeklyRhythm.map((week) => `<button type="button" data-jump="${week.endKey}" class="w-full rounded-xl bg-subtle px-3 py-2 text-left hover:bg-card"><div class="flex items-center justify-between gap-2 text-[11px]"><span class="font-mono text-muted">${week.startKey.slice(5)} – ${week.endKey.slice(5)}</span><span class="font-semibold text-ink">${week.completed} workout${week.completed === 1 ? '' : 's'}${week.rest ? ` · ${week.rest} rest` : ''}</span></div><div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-card"><div class="h-full rounded-full bg-mint" style="width:${Math.round(week.completed / 7 * 100)}%"></div></div>${week.skipped ? `<span class="mt-1 block text-[10px] text-muted">${week.skipped} skipped day${week.skipped === 1 ? '' : 's'}</span>` : ''}</button>`).join('')}</div>
             </div>
             <div class="soft-card p-5 lg:col-span-7 space-y-3">
-              <div class="flex items-center justify-between"><div><h2 class="font-display font-bold text-sm text-ink">Weight Trend Analysis</h2><p class="text-xs text-muted">Weekly weigh-ins vs target (${t.targetWeight} kg)</p></div><button id="btn-go-bio" class="text-xs font-semibold text-brand hover:underline">Log Weigh-In →</button></div>
+              <div class="flex items-center justify-between">              <div><h2 class="font-display font-bold text-sm text-ink">Scale Weight & EWMA Trend</h2><p class="text-xs text-muted">Daily weigh-in dots with a smoothed trend · goal ${t.targetWeight} kg</p></div><button id="btn-go-bio" class="text-xs font-semibold text-brand hover:underline">Weight details →</button></div>
               <div class="h-48"><canvas id="chart-overview-weight"></canvas></div>
             </div>
           </div>
@@ -124,7 +173,7 @@ export default function registerOverview(App) {
                 <button id="btn-debrief-next" class="px-2.5 py-1.5 rounded-xl bg-subtle border border-line text-xs font-medium text-muted hover:text-ink ${state.debriefOffset === 0 ? 'opacity-40 pointer-events-none' : ''}">Next 7D →</button>
               </div>
             </div>
-            ${debrief.adaptive ? `<div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-amberc/10 border border-amberc/30"><div class="text-xs"><div class="font-semibold text-amberc">Adaptive Calorie Suggestion</div><p class="text-ink mt-0.5">${esc(debrief.adaptive.reason)}</p></div><button id="btn-apply-adaptive" class="px-3.5 py-2 rounded-xl bg-brand text-white text-xs font-semibold hover:opacity-90 transition shrink-0">Apply ${debrief.adaptive.deltaKcal > 0 ? '+' : ''}${debrief.adaptive.deltaKcal} kcal</button></div>` : ''}
+            ${debrief.adaptive ? `<div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-skyc/10 border border-skyc/20"><div class="text-xs"><div class="font-semibold text-skyc">Coaching Check-In Available</div><p class="text-ink mt-0.5">${esc(debrief.adaptive.reason)}</p></div><button data-open-weekly-checkin type="button" class="px-3.5 py-2 rounded-xl bg-skyc text-white text-xs font-semibold hover:opacity-90 transition shrink-0">Review Check-In</button></div>` : ''}
             <div class="space-y-2.5">${debrief.bullets.map((b) => `<div class="flex items-start gap-3 p-3 rounded-xl bg-subtle border border-line text-xs"><span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shrink-0 mt-0.5 ${tagBadge(b.tag)}">${b.tag}</span><div><div class="font-semibold text-ink">${esc(b.title)}</div><p class="text-muted mt-0.5 leading-relaxed">${esc(b.text)}</p></div></div>`).join('')}</div>
           </div>
         `;
@@ -142,32 +191,13 @@ export default function registerOverview(App) {
         document.querySelectorAll('[data-set-sleep]').forEach((b) => b.addEventListener('click', () => saveVitals({ sleepHrs: Number(b.dataset.setSleep) })));
         document.querySelectorAll('[data-comp-range]').forEach((b) => b.addEventListener('click', () => { state.complianceRange = Number(b.dataset.compRange); renderView(); }));
         document.querySelectorAll('[data-mm]').forEach((b) => b.addEventListener('click', () => { state.muscleMetric = b.dataset.mm; renderView(); }));
+        document.getElementById('overview-consumed')?.addEventListener('click', () => { state.nutritionMode = 'consumed'; renderView(); });
+        document.getElementById('overview-remaining')?.addEventListener('click', () => { state.nutritionMode = 'remaining'; renderView(); });
+        document.querySelectorAll('[data-open-weekly-checkin]').forEach((button) => button.addEventListener('click', () => App.openWeeklyCheckinModal(dk)));
+        document.querySelectorAll('[data-jump]').forEach((button) => button.addEventListener('click', () => { state.selectedDate = button.dataset.jump; syncDateInput(); renderView(); }));
         document.getElementById('btn-go-bio')?.addEventListener('click', () => { state.view = 'biometrics'; renderView(); });
         document.getElementById('btn-debrief-prev')?.addEventListener('click', () => { state.debriefOffset--; renderView(); });
         document.getElementById('btn-debrief-next')?.addEventListener('click', () => { state.debriefOffset = Math.min(0, state.debriefOffset + 1); renderView(); });
-        document.getElementById('btn-apply-adaptive')?.addEventListener('click', async () => {
-          if (!debrief.adaptive) return;
-          const nextCalories = Math.max(1, t.calories + debrief.adaptive.deltaKcal);
-          const preset = App.MACRO_PRESETS[state.settings.macroPreset] || App.MACRO_PRESETS.balanced;
-          state.settings.dailyCalories = nextCalories;
-          state.settings.dailyCaloriesManual = true;
-          state.settings.manualMacros = {
-            protein: Math.round((nextCalories * preset.proteinPct / 100) / 4),
-            carbs: Math.round((nextCalories * preset.carbsPct / 100) / 4),
-            fat: Math.round((nextCalories * preset.fatPct / 100) / 9),
-          };
-          await persistDoc('settings', 'main', state.settings);
-          App.showToast(`Daily calories updated to ${state.settings.dailyCalories} kcal & macros recalculated`, 'ok'); renderView();
-        });
-
-        const hm = document.getElementById('gym-heatmap');
-        hm.innerHTML = Array.from({ length: 84 }, (_, idx) => {
-          const k = shiftDateKey(dk, -(83 - idx)), st = state.dailyLogs[k]?.gym?.status || 'unlogged';
-          const bg = st === 'completed' ? 'bg-mint' : st === 'rest' ? 'bg-skyc' : st === 'skipped' ? 'bg-brand' : 'bg-subtle border border-line';
-          return `<button data-jump="${k}" title="${k}: ${st}" class="aspect-square rounded ${bg} ${k === dk ? 'ring-2 ring-ink' : ''} hover:opacity-80 transition"></button>`;
-        }).join('');
-        hm.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => { state.selectedDate = b.dataset.jump; syncDateInput(); renderView(); }));
-
         const gridColor = isDark() ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.06)', tickColor = isDark() ? '#94A3B8' : '#64748B';
         const cKeys = Array.from({ length: state.complianceRange }, (_, i) => shiftDateKey(dk, -(state.complianceRange - 1 - i)));
         const cVals = cKeys.map((k) => App.getDailyCompliance(k));
@@ -177,10 +207,15 @@ export default function registerOverview(App) {
           options: { responsive: true, maintainAspectRatio: false, onClick: (_, els) => { if (els.length) { state.selectedDate = cKeys[els[0].index]; syncDateInput(); renderView(); } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => `${ctx.parsed.y}% requirements fulfilled` } } }, scales: { y: { min: 0, max: 100, grid: { color: gridColor }, ticks: { color: tickColor, callback: (v) => v + '%' } }, x: { grid: { display: false }, ticks: { color: tickColor, maxTicksLimit: 10 } } } },
         });
 
-        const wKeys = Object.keys(state.weights).sort().slice(-16);
+        const weightEntries = App.getWeightTrendSeries().filter((point) => point.dateKey <= dk).slice(-16);
+        const wKeys = weightEntries.map((point) => point.dateKey);
         charts.ow = new Chart(document.getElementById('chart-overview-weight'), {
           type: 'line',
-          data: { labels: wKeys.length ? wKeys.map((k) => k.slice(5)) : ['Start'], datasets: [{ label: 'Weight (kg)', data: wKeys.length ? wKeys.map((k) => state.weights[k].weight) : [s.startWeight], borderColor: '#F43F5E', backgroundColor: 'rgba(244,63,94,0.1)', fill: true, tension: 0.35, pointRadius: 4 }, { label: 'Target', data: (wKeys.length ? wKeys : ['Start']).map(() => t.targetWeight), borderColor: '#10B981', borderDash: [5, 5], pointRadius: 0 }] },
+          data: { labels: wKeys.length ? wKeys.map((k) => k.slice(5)) : ['Start'], datasets: [
+            { label: 'Scale Weight (kg)', data: weightEntries.length ? weightEntries.map((point) => point.weight) : [s.startWeight], borderColor: '#0EA5E9', backgroundColor: '#0EA5E9', showLine: false, pointRadius: 4, pointHoverRadius: 6 },
+            { label: 'EWMA Trend (kg)', data: weightEntries.length ? weightEntries.map((point) => point.trend) : [s.startWeight], borderColor: '#8B5CF6', backgroundColor: 'rgba(139,92,246,0.08)', fill: true, tension: 0.35, pointRadius: 0 },
+            { label: 'Target', data: (wKeys.length ? wKeys : ['Start']).map(() => t.targetWeight), borderColor: '#10B981', borderDash: [5, 5], pointRadius: 0 },
+          ] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor, boxWidth: 10 } } }, scales: { y: { grid: { color: gridColor }, ticks: { color: tickColor } }, x: { grid: { display: false }, ticks: { color: tickColor } } } },
         });
 

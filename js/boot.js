@@ -2,8 +2,8 @@ export default function registerBoot(App) {
       const NAV_ITEMS = [
         { id: 'overview', label: 'Overview', sub: 'Daily compliance, vitals & 7-day insights', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
         { id: 'nutrition', label: 'Nutrition', sub: 'Meals, AI macros & photos', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 3v7a3 3 0 003 3v8M7 3v7M10 3v7M17 3v18m0-18a3 3 0 013 3v4a3 3 0 01-3 3"/>' },
-        { id: 'gym', label: 'Workouts', sub: 'Manual logging, PRs, burn & 7-day log', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>' },
-        { id: 'biometrics', label: 'Weight', sub: 'Weekly weigh-ins & body metrics', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M17 7h4v4"/>' },
+        { id: 'gym', label: 'Workouts', sub: 'Exercise log, one-tap timers & training insights', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>' },
+        { id: 'biometrics', label: 'Weight', sub: 'EWMA trend, expenditure & body metrics', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M17 7h4v4"/>' },
         { id: 'settings', label: 'Settings', sub: 'Targets, auto-macros, account & exports', icon: '<circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>' },
       ];
 
@@ -39,6 +39,65 @@ export default function registerBoot(App) {
         App.renderView();
       };
       document.addEventListener('focusout', () => window.setTimeout(flushDeferredViewRender, 0));
+
+      const formatTimer = (seconds) => {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60), remainder = total % 60;
+        return hours
+          ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+          : `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+      };
+      const updateWorkoutTimerDock = () => {
+        const dock = document.getElementById('workout-timer-dock');
+        if (!dock) return;
+        const timer = App.getWorkoutTimerSummary();
+        if (!timer) {
+          dock.classList.add('hidden');
+          dock.dataset.timerKey = '';
+          return;
+        }
+        dock.classList.remove('hidden');
+        const timerKey = `${timer.dateKey}:${timer.exercise.id}:${timer.running}:${timer.exercise.timerComplete === true}`;
+        if (dock.dataset.timerKey !== timerKey) {
+          dock.dataset.timerKey = timerKey;
+          const toggleLabel = timer.running ? 'Pause' : timer.exercise.timerComplete ? 'Start again' : 'Resume';
+          dock.innerHTML = `<div class="timer-dock-content"><div class="min-w-0"><div class="text-[10px] font-semibold uppercase tracking-wide text-muted">${timer.running ? 'Exercise timer running' : timer.exercise.timerComplete ? 'Exercise timer finished' : 'Exercise timer paused'} · ${App.esc(timer.dateKey)}</div><div class="flex items-baseline gap-2"><span class="truncate text-sm font-bold text-ink">${App.esc(timer.exercise.name)}</span><span data-dock-timer class="font-mono text-lg font-bold text-skyc">${formatTimer(timer.elapsedSeconds)}</span></div></div><div class="flex shrink-0 gap-1.5"><button type="button" data-dock-action="toggle" class="rounded-lg bg-skyc px-3 py-2 text-xs font-bold text-white">${toggleLabel}</button>${timer.exercise.timerComplete ? '' : '<button type="button" data-dock-action="finish" class="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink">Finish</button>'}</div></div>`;
+        } else {
+          const timerText = dock.querySelector('[data-dock-timer]');
+          if (timerText) timerText.textContent = formatTimer(timer.elapsedSeconds);
+        }
+        const currentLog = App.state.dailyLogs[App.state.selectedDate];
+        (currentLog?.gym?.exercises || []).forEach((exercise) => {
+          const display = document.querySelector(`[data-exercise-timer-display="${CSS.escape(exercise.id)}"]`);
+          if (display) display.textContent = formatTimer(App.getExerciseTimerSeconds(exercise));
+        });
+      };
+      App.updateWorkoutTimerDock = updateWorkoutTimerDock;
+      document.getElementById('workout-timer-dock')?.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-dock-action]');
+        if (!button) return;
+        const timer = App.getWorkoutTimerSummary();
+        if (!timer) return updateWorkoutTimerDock();
+        button.disabled = true;
+        try {
+          if (button.dataset.dockAction === 'finish') {
+            await App.pauseExerciseTimer(timer.dateKey, timer.exercise.id, true);
+            App.showToast(`Finished ${timer.exercise.name} timer`, 'ok');
+          } else if (timer.running) {
+            await App.pauseExerciseTimer(timer.dateKey, timer.exercise.id);
+          } else {
+            await App.startExerciseTimer(timer.dateKey, timer.exercise.id);
+          }
+          App.renderView();
+          updateWorkoutTimerDock();
+        } catch (error) {
+          App.showToast(error?.message || 'Could not update the exercise timer. Please try again.', 'err');
+          button.disabled = false;
+        }
+      });
+      window.setInterval(updateWorkoutTimerDock, 1000);
+      document.addEventListener('visibilitychange', updateWorkoutTimerDock);
+      window.addEventListener('focus', updateWorkoutTimerDock);
 
       App.renderView = () => {
         if (App.state.view === 'workouts') App.state.view = 'gym';
@@ -118,5 +177,5 @@ export default function registerBoot(App) {
       window.addEventListener('keydown', (e) => { if (e.key === 'Escape') App.closeModal(); });
       const fy = document.getElementById('footer-year'); if (fy) fy.textContent = String(new Date().getFullYear());
 
-      App.applyTheme(); App.syncDateInput(); App.initCloudSync(); App.renderView();
+      App.applyTheme(); App.syncDateInput(); App.initCloudSync(); App.renderView(); updateWorkoutTimerDock();
     }

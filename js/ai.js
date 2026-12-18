@@ -301,6 +301,10 @@ export function registerAI(App) {
 
   const ensureExerciseDefaults = (ex) => {
     if (!ex.id) ex.id = App.uid('ex');
+    ex.timerSeconds = Math.max(0, Math.floor(App.toNum(ex.timerSeconds, 0)));
+    const timerStartedAt = Number(ex.timerStartedAt);
+    ex.timerStartedAt = Number.isFinite(timerStartedAt) && timerStartedAt > 0 ? timerStartedAt : null;
+    ex.timerComplete = ex.timerComplete === true;
     const hadLoadMode = LOAD_MODES.includes(ex.loadMode);
     ex.loadMode = getExerciseLoadMode(ex);
     if (ex.loadMode !== 'external') {
@@ -553,7 +557,7 @@ export function registerAI(App) {
   const estimateMealMacrosAI = async (mealText) => {
     const fallback = estimateMealMacrosLocal(mealText);
     try {
-      const prompt = `Estimate accurate nutrition macros for this meal: "${mealText}". Return ONLY valid JSON: {"calories": integer, "protein": integer, "carbs": integer, "fat": integer}`;
+      const prompt = `Estimate accurate nutrition macros for this meal: "${mealText}". Return ONLY valid JSON: {"calories": integer, "protein": integer, "carbs": integer, "fat": integer, "fiber": integer}`;
       const data = await callGemini({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
@@ -564,6 +568,7 @@ export function registerAI(App) {
         protein: pickNum(parsed.protein, fallback.protein),
         carbs: pickNum(parsed.carbs, fallback.carbs),
         fat: pickNum(parsed.fat, fallback.fat),
+        fiber: pickNum(parsed.fiber, fallback.fiber || 0),
         source: 'AI',
       };
     } catch (err) {
@@ -579,7 +584,7 @@ export function registerAI(App) {
       `Meal context: ${String(mealContext || '').trim() || 'None provided'}`,
       'Make name a concise, useful meal description that includes visible foods and estimated portions where possible.',
       'Nutrition values are estimates, not exact measurements.',
-      'Return ONLY valid JSON: {"name": "meal description with foods and estimated portions", "calories": integer, "protein": integer, "carbs": integer, "fat": integer}',
+      'Return ONLY valid JSON: {"name": "meal description with foods and estimated portions", "calories": integer, "protein": integer, "carbs": integer, "fat": integer, "fiber": integer}',
     ].join('\n');
     const data = await callGemini({
       contents: [{
@@ -597,6 +602,7 @@ export function registerAI(App) {
       protein: pickNum(parsed.protein, 0),
       carbs: pickNum(parsed.carbs, 0),
       fat: pickNum(parsed.fat, 0),
+      fiber: pickNum(parsed.fiber, 0),
     };
   };
 

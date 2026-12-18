@@ -42,7 +42,8 @@ export default function registerConstants(App) {
         lowCalorieRiskAccepted: false, lowCalorieRiskAcceptedCalories: null, lowCalorieRiskAcceptedSex: null,
         manualMacros: { protein: null, carbs: null, fat: null },
         weighInDay: 0, waterBottleMl: 750, waterGoalBottles: 4, stepsGoal: 9000, sleepGoal: 7.5,
-        modules: { water: true, steps: true, sleep: true }, theme: 'light',
+        modules: { water: true, steps: true, sleep: true }, theme: 'dark',
+        calorieCyclingEnabled: false, calorieCycleHighDays: [false, false, false, false, false, false, false],
       };
       const DEFAULT_TEMPLATES = [
         { id: 'tpl-push', name: 'Push Day', exercises: [
@@ -68,9 +69,9 @@ export default function registerConstants(App) {
         ]},
       ];
       const DEFAULT_FAVORITES = [
-        { id: 'fav-1', name: 'Whey Isolate + 1 Banana', category: 'Pre/Post Workout', calories: 225, protein: 26, carbs: 28, fat: 2 },
-        { id: 'fav-2', name: '3 Whole Eggs + 2 Sourdough Toast', category: 'Breakfast', calories: 430, protein: 24, carbs: 36, fat: 20 },
-        { id: 'fav-3', name: '200g Grilled Chicken + 150g Rice + Greens', category: 'Lunch', calories: 560, protein: 52, carbs: 54, fat: 11 },
+        { id: 'fav-1', name: 'Whey Isolate + 1 Banana', category: 'Pre/Post Workout', calories: 225, protein: 26, carbs: 28, fat: 2, fiber: 3 },
+        { id: 'fav-2', name: '3 Whole Eggs + 2 Sourdough Toast', category: 'Breakfast', calories: 430, protein: 24, carbs: 36, fat: 20, fiber: 4 },
+        { id: 'fav-3', name: '200g Grilled Chicken + 150g Rice + Greens', category: 'Lunch', calories: 560, protein: 52, carbs: 54, fat: 11, fiber: 5 },
       ];
       Object.assign(App, {
         STORAGE_KEY, DEPLOY_CFG, APP_ID, DAYS_OF_WEEK, MUSCLE_GROUPS, EXERCISE_CATEGORIES,

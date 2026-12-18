@@ -3,8 +3,8 @@
   "short_name": "FitWith_RD",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F4F6FA",
-  "theme_color": "#17243A",
+  "background_color": "#101114",
+  "theme_color": "#101114",
   "icons": [
     {
       "src": "/icons/icon.svg",

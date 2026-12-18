@@ -14,6 +14,7 @@ export default function registerState(App) {
         selectedDate: formatDateKey(),
         complianceRange: 14,
         muscleMetric: 'sets',
+        nutritionMode: 'consumed',
         bioVolumeRange: 30,
         debriefOffset: 0,
         historyFilter: 'ALL',
@@ -122,6 +123,10 @@ export default function registerState(App) {
             : null,
           modules: { ...App.DEFAULT_SETTINGS.modules, ...(saved.modules || {}) },
           manualMacros: { ...App.DEFAULT_SETTINGS.manualMacros, ...(saved.manualMacros || {}) },
+          calorieCyclingEnabled: saved.calorieCyclingEnabled === true,
+          calorieCycleHighDays: Array.isArray(saved.calorieCycleHighDays) && saved.calorieCycleHighDays.length === 7
+            ? saved.calorieCycleHighDays.map((day) => day === true)
+            : [...App.DEFAULT_SETTINGS.calorieCycleHighDays],
         };
         settings.profileCompleted = saved.profileCompleted === true && isCalorieProfileComplete(settings);
         return settings;
@@ -171,12 +176,27 @@ export default function registerState(App) {
         return Math.max(1, maintenance + goal.adjustment);
       };
 
-      const calcAutoTargets = (s = state.settings) => {
+      const getCalorieCycleAdjustment = (s = state.settings, dateKey = state.selectedDate) => {
+        if (s.calorieCyclingEnabled !== true || !Array.isArray(s.calorieCycleHighDays) || s.calorieCycleHighDays.length !== 7) return 0;
+        const highDays = s.calorieCycleHighDays.filter(Boolean).length;
+        if (highDays === 0 || highDays === 7) return 0;
+        const dayIndex = parseDateKey(dateKey).getDay();
+        if (s.calorieCycleHighDays[dayIndex]) return 150;
+        const lowDayIndex = s.calorieCycleHighDays.slice(0, dayIndex).filter((day) => !day).length;
+        const lowDays = 7 - highDays;
+        const totalHighAdjustment = 150 * highDays;
+        const baseLowAdjustment = Math.floor(totalHighAdjustment / lowDays);
+        const remainder = totalHighAdjustment % lowDays;
+        return -baseLowAdjustment - (lowDayIndex < remainder ? 1 : 0);
+      };
+
+      const calcAutoTargets = (s = state.settings, dateKey = state.selectedDate) => {
         const start = Number(s.startWeight) || 80;
         const suggestedTarget = s.targetWeightManual === false ? calcSuggestedTargetWeight(s) : null;
         const target = Number(s.calorieGoal === 'maintain' ? start : suggestedTarget ?? s.targetWeight) || start;
         const estimatedCalories = s.dailyCaloriesManual === false ? calculateGoalCalories(s) : null;
-        const calories = Math.max(1, Math.round(Number(estimatedCalories ?? s.dailyCalories) || 2100));
+        const baseCalories = Math.max(1, Math.round(Number(estimatedCalories ?? s.dailyCalories) || 2100));
+        const calories = Math.max(1, Math.round(baseCalories + getCalorieCycleAdjustment(s, dateKey)));
         const goal = App.CALORIE_GOALS[s.calorieGoal];
         let phase = goal?.phase || 'MAINTENANCE';
         if (!goal) {
@@ -187,17 +207,116 @@ export default function registerState(App) {
         const protein = Math.round((calories * (preset.proteinPct / 100)) / 4);
         const carbs = Math.round((calories * (preset.carbsPct / 100)) / 4);
         const fat = Math.round((calories * (preset.fatPct / 100)) / 9);
+        const fiber = Math.round((calories / 1000) * 14);
         const manualMacros = s.manualMacros || {};
+        const cycleRatio = calories / baseCalories;
         const useManual = (key, fallback) => {
           const value = Number(manualMacros[key]);
           return manualMacros[key] !== null && manualMacros[key] !== undefined && Number.isFinite(value) && value >= 0
-            ? Math.round(value)
+            ? Math.round(value * cycleRatio)
             : fallback;
         };
         return {
           calories, protein: useManual('protein', protein), carbs: useManual('carbs', carbs),
-          fat: useManual('fat', fat), phase, targetWeight: target,
+          fat: useManual('fat', fat), fiber, phase, targetWeight: target,
         };
+      };
+
+      const getExerciseTimerSeconds = (exercise, now = Date.now()) => {
+        const saved = Math.max(0, Math.floor(toNum(exercise?.timerSeconds, 0)));
+        const startedAt = Number(exercise?.timerStartedAt);
+        return saved + (Number.isFinite(startedAt) && startedAt > 0 ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0);
+      };
+
+      const getActiveWorkoutTimer = (now = Date.now()) => {
+        let active = null;
+        Object.entries(state.dailyLogs).forEach(([dateKey, log]) => {
+          (log.gym?.exercises || []).forEach((exercise) => {
+            const startedAt = Number(exercise.timerStartedAt);
+            if (Number.isFinite(startedAt) && startedAt > 0 && (!active || startedAt > Number(active.exercise.timerStartedAt))) {
+              active = { dateKey, exercise, elapsedSeconds: getExerciseTimerSeconds(exercise, now) };
+            }
+          });
+        });
+        return active;
+      };
+
+      const getWorkoutTimerSummary = (now = Date.now()) => {
+        const active = getActiveWorkoutTimer(now);
+        if (active) return { ...active, running: true };
+        let latest = null;
+        Object.entries(state.dailyLogs).forEach(([dateKey, log]) => {
+          (log.gym?.exercises || []).forEach((exercise) => {
+            if (getExerciseTimerSeconds(exercise, now) <= 0 && exercise.timerComplete !== true) return;
+            const updatedAt = Number(exercise.timerUpdatedAt) || 0;
+            if (!latest || updatedAt > latest.updatedAt) {
+              latest = { dateKey, exercise, elapsedSeconds: getExerciseTimerSeconds(exercise, now), updatedAt, running: false };
+            }
+          });
+        });
+        return latest;
+      };
+
+      const saveTimerDates = async (dateKeys) => {
+        for (const dateKey of new Set(dateKeys)) {
+          const log = state.dailyLogs[dateKey];
+          if (log) await App.persistDoc('dailyLogs', dateKey, log);
+        }
+      };
+
+      const startExerciseTimer = async (dateKey, exerciseId) => {
+        const targetLog = getDayLog(dateKey);
+        const target = targetLog.gym.exercises.find((exercise) => exercise.id === exerciseId);
+        if (!target) throw new Error('Exercise no longer exists. Refresh the workout and try again.');
+        const now = Date.now();
+        const changedDates = [];
+        Object.entries(state.dailyLogs).forEach(([key, log]) => {
+          (log.gym?.exercises || []).forEach((exercise) => {
+            const startedAt = Number(exercise.timerStartedAt);
+            if (Number.isFinite(startedAt) && startedAt > 0 && !(key === dateKey && exercise.id === exerciseId)) {
+              exercise.timerSeconds = getExerciseTimerSeconds(exercise, now);
+              exercise.timerStartedAt = null;
+              exercise.timerUpdatedAt = now;
+              changedDates.push(key);
+            }
+          });
+        });
+        if (Number.isFinite(Number(target.timerStartedAt)) && Number(target.timerStartedAt) > 0) {
+          target.timerSeconds = getExerciseTimerSeconds(target, now);
+        } else if (target.timerComplete === true) {
+          target.timerSeconds = 0;
+          target.timerComplete = false;
+        }
+        target.timerStartedAt = now;
+        target.timerUpdatedAt = now;
+        changedDates.push(dateKey);
+        await saveTimerDates(changedDates);
+      };
+
+      const pauseExerciseTimer = async (dateKey, exerciseId, complete = false) => {
+        const log = state.dailyLogs[dateKey];
+        const exercise = log?.gym?.exercises?.find((item) => item.id === exerciseId);
+        if (!exercise) return false;
+        if (Number.isFinite(Number(exercise.timerStartedAt)) && Number(exercise.timerStartedAt) > 0) {
+          exercise.timerSeconds = getExerciseTimerSeconds(exercise);
+          exercise.timerStartedAt = null;
+        }
+        if (complete) exercise.timerComplete = true;
+        exercise.timerUpdatedAt = Date.now();
+        await saveTimerDates([dateKey]);
+        return true;
+      };
+
+      const resetExerciseTimer = async (dateKey, exerciseId) => {
+        const log = state.dailyLogs[dateKey];
+        const exercise = log?.gym?.exercises?.find((item) => item.id === exerciseId);
+        if (!exercise) return false;
+        exercise.timerSeconds = 0;
+        exercise.timerStartedAt = null;
+        exercise.timerComplete = false;
+        exercise.timerUpdatedAt = Date.now();
+        await saveTimerDates([dateKey]);
+        return true;
       };
 
       const saveLocal = () => {
@@ -246,6 +365,8 @@ export default function registerState(App) {
         formatDateKey, parseDateKey, shiftDateKey, uid, esc, toNum, state, charts, runtime,
         destroyCharts, isDark, applyTheme, syncDateInput, showToast, openModal, closeModal,
         getDayLog, getLatestWeight, calcBMI, calcAutoTargets, calcSuggestedTargetWeight,
+        getCalorieCycleAdjustment, getExerciseTimerSeconds, getActiveWorkoutTimer, getWorkoutTimerSummary,
+        startExerciseTimer, pauseExerciseTimer, resetExerciseTimer,
         estimateMaintenanceCalories, calculateGoalCalories, isCalorieProfileComplete,
         normalizeSettings, saveLocal, clearLocal, loadLocal, resetUserData,
       });

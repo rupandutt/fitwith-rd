@@ -122,8 +122,8 @@ export default function registerExports(App) {
       };
 
       const exportMealsCSV = () => {
-        const rows = [['Date', 'Category', 'Meal', 'Calories', 'Protein (g)', 'Carbs (g)', 'Fat (g)']];
-        Object.keys(App.state.dailyLogs).sort().forEach((k) => (App.state.dailyLogs[k].meals || []).forEach((m) => rows.push([k, m.category, m.name, m.calories, m.protein, m.carbs, m.fat])));
+        const rows = [['Date', 'Time', 'Category', 'Meal', 'Calories', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Fiber (g)']];
+        Object.keys(App.state.dailyLogs).sort().forEach((k) => (App.state.dailyLogs[k].meals || []).forEach((m) => rows.push([k, m.time || '', m.category, m.name, m.calories, m.protein, m.carbs, m.fat, Number(m.fiber) || 0])));
         downloadBlob(new Blob([toCSV(rows)], { type: 'text/csv' }), `FitWith_RD_Meals_${App.formatDateKey()}.csv`);
       };
 
@@ -146,13 +146,13 @@ export default function registerExports(App) {
       };
 
       const exportBiometricsCSV = () => {
-        const rows = [['Date', 'Weight (kg)', 'Height (cm)', 'BMI (kg/m2)', 'Water (ml)', 'Steps', 'Sleep (hrs)']];
+        const rows = [['Date', 'Weight (kg)', 'Height (cm)', 'BMI (kg/m2)', 'Water (ml)', 'Steps', 'Estimated Step Calories (kcal)', 'Sleep (hrs)']];
         const allKeys = Array.from(new Set([...Object.keys(App.state.weights), ...Object.keys(App.state.dailyLogs)])).sort();
         allKeys.forEach((k) => {
           const v = App.state.dailyLogs[k]?.vitals || {};
           const weight = App.state.weights[k]?.weight ?? '';
           const bmi = weight === '' ? null : App.calcBMI(weight);
-          rows.push([k, weight, weight === '' ? '' : App.state.settings.heightCm ?? '', bmi === null ? '' : bmi.toFixed(1), v.waterMl || 0, v.steps || 0, v.sleepHrs || 0]);
+          rows.push([k, weight, weight === '' ? '' : App.state.settings.heightCm ?? '', bmi === null ? '' : bmi.toFixed(1), v.waterMl || 0, v.steps || 0, App.estimateStepCalories(v.steps, weight === '' ? App.state.settings.startWeight : weight), v.sleepHrs || 0]);
         });
         downloadBlob(new Blob([toCSV(rows)], { type: 'text/csv' }), `FitWith_RD_Biometrics_${App.formatDateKey()}.csv`);
       };
